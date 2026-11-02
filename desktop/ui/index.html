@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CodeIntel — Desktop Intelligence & Commit Risk</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- TOP APP BAR -->
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-logo">CI</div>
+      <div class="brand-info">
+        <h1>CodeIntel Desktop</h1>
+        <span class="brand-tag">Static Intelligence • Zero LLMs</span>
+      </div>
+    </div>
+
+    <!-- REPO CONTROLS -->
+    <div class="repo-bar">
+      <div class="input-wrapper">
+        <svg class="folder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+        </svg>
+        <input type="text" id="repoInput" placeholder="Enter repository path (e.g. C:\carcblog-main)" value=".">
+      </div>
+      <button class="btn btn-secondary" id="btnScan" onclick="triggerScan()">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        Scan
+      </button>
+      <button class="btn btn-primary" id="btnAnalyze" onclick="triggerAnalyze()">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+        </svg>
+        Full Analysis
+      </button>
+    </div>
+  </header>
+
+  <!-- APP SHELL -->
+  <div class="app-shell">
+    <!-- SIDEBAR NAVIGATION -->
+    <aside class="sidebar">
+      <div class="nav-section">NAVIGATION</div>
+      <nav class="nav-menu">
+        <button class="nav-item active" onclick="switchTab('overview')">
+          <span class="icon">📊</span> Overview
+        </button>
+        <button class="nav-item" onclick="switchTab('languages')">
+          <span class="icon">🌐</span> Languages
+        </button>
+        <button class="nav-item" onclick="switchTab('zombies')">
+          <span class="icon">🧟</span> Zombie Code <span class="badge-count" id="zombieBadge">0</span>
+        </button>
+        <button class="nav-item" onclick="switchTab('quality')">
+          <span class="icon">🛡️</span> Code Quality <span class="badge-count" id="qualityBadge">0</span>
+        </button>
+        <button class="nav-item" onclick="switchTab('graph')">
+          <span class="icon">🕸️</span> Dependency Graph
+        </button>
+        <button class="nav-item" onclick="switchTab('risk')">
+          <span class="icon">⚡</span> Predictive Risk (ML)
+        </button>
+      </nav>
+
+      <!-- ACTIVE STATUS CARD -->
+      <div class="sidebar-status">
+        <div class="status-indicator">
+          <span class="status-dot"></span>
+          <span class="status-text" id="engineStatus">Ready</span>
+        </div>
+        <div class="status-repo-name" id="statusRepo">Current: .</div>
+        <div class="status-time" id="statusDuration">Scan: 0.00s</div>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT VIEWPORT -->
+    <main class="content-pane">
+      <!-- LOADER OVERLAY -->
+      <div class="loader-overlay" id="loaderOverlay">
+        <div class="spinner"></div>
+        <div class="loader-text" id="loaderText">Analyzing repository static AST...</div>
+      </div>
+
+      <!-- TAB 1: OVERVIEW -->
+      <section id="tab-overview" class="tab-pane active">
+        <div class="hero-metric-row">
+          <div class="glass-card health-card">
+            <div class="card-label">HEALTH SCORE</div>
+            <div class="score-display">
+              <span class="score-num" id="healthScore">--</span>
+              <span class="score-denom">/ 100</span>
+            </div>
+            <div class="score-bar-bg">
+              <div class="score-bar-fill" id="healthBar" style="width: 0%;"></div>
+            </div>
+            <p class="card-caption" id="healthCaption">Calculated from complexity, defects & dead code ratio.</p>
+          </div>
+
+          <div class="glass-card">
+            <div class="card-label">FILES & CODE VOLUME</div>
+            <div class="stat-main" id="totalFiles">--</div>
+            <div class="stat-sub" id="totalLines">-- lines of code</div>
+            <div class="stat-sub" id="totalSize">-- KB total size</div>
+          </div>
+
+          <div class="glass-card">
+            <div class="card-label">POTENTIAL ZOMBIE CODE</div>
+            <div class="stat-main text-amber" id="overviewZombies">--</div>
+            <div class="stat-sub" id="highConfZombies">-- high confidence</div>
+            <div class="stat-sub">Multi-factor suspicion score &ge; 50</div>
+          </div>
+
+          <div class="glass-card">
+            <div class="card-label">QUALITY & SECURITY DEFECTS</div>
+            <div class="stat-main text-rose" id="overviewDefects">--</div>
+            <div class="stat-sub" id="highSeverityDefects">-- high severity</div>
+            <div class="stat-sub">Nesting, complexity, secrets, styling</div>
+          </div>
+        </div>
+
+        <div class="metrics-grid">
+          <div class="metric-box">
+            <span class="mb-label">Standalone Functions</span>
+            <span class="mb-val" id="countFuncs">--</span>
+          </div>
+          <div class="metric-box">
+            <span class="mb-label">Classes / Interfaces</span>
+            <span class="mb-val" id="countClasses">--</span>
+          </div>
+          <div class="metric-box">
+            <span class="mb-label">Call Sites Mapped</span>
+            <span class="mb-val" id="countCalls">--</span>
+          </div>
+          <div class="metric-box">
+            <span class="mb-label">Avg McCabe Complexity</span>
+            <span class="mb-val" id="avgComplexity">--</span>
+          </div>
+          <div class="metric-box">
+            <span class="mb-label">Graph Nodes / Edges</span>
+            <span class="mb-val" id="countGraph">--</span>
+          </div>
+          <div class="metric-box">
+            <span class="mb-label">Average Risk Score</span>
+            <span class="mb-val" id="avgRisk">--</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: LANGUAGES -->
+      <section id="tab-languages" class="tab-pane">
+        <div class="glass-card">
+          <h2 class="section-title">Language Distribution</h2>
+          <div class="lang-bars" id="langBars"></div>
+        </div>
+
+        <div class="glass-card" style="margin-top: 24px;">
+          <h2 class="section-title">Multi-Language Parsers Breakdown</h2>
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Language</th>
+                  <th>Files Detected</th>
+                  <th>Status</th>
+                  <th>Functions</th>
+                  <th>Classes</th>
+                  <th>Imports</th>
+                  <th>Calls</th>
+                </tr>
+              </thead>
+              <tbody id="langTableBody">
+                <tr><td colspan="7" class="empty-state">No scan data loaded yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: ZOMBIES -->
+      <section id="tab-zombies" class="tab-pane">
+        <div class="filter-toolbar">
+          <input type="text" class="search-box" id="zombieSearch" placeholder="Filter by symbol name or file..." oninput="filterZombies()">
+          <div class="filter-pill-group">
+            <button class="pill active" onclick="setZombieFilter('all')">All</button>
+            <button class="pill" onclick="setZombieFilter('HIGH')">High Confidence</button>
+            <button class="pill" onclick="setZombieFilter('MEDIUM')">Medium</button>
+            <button class="pill" onclick="setZombieFilter('LOW')">Low</button>
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Suspicion Score</th>
+                  <th>Confidence</th>
+                  <th>Symbol Identifier</th>
+                  <th>Location</th>
+                  <th>Evidence Factors</th>
+                </tr>
+              </thead>
+              <tbody id="zombieTableBody">
+                <tr><td colspan="5" class="empty-state">No zombie candidates found.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: QUALITY -->
+      <section id="tab-quality" class="tab-pane">
+        <div class="filter-toolbar">
+          <input type="text" class="search-box" id="qualitySearch" placeholder="Filter issues by file or rule..." oninput="filterQuality()">
+          <div class="filter-pill-group">
+            <button class="pill active" onclick="setQualityFilter('all')">All</button>
+            <button class="pill" onclick="setQualityFilter('HIGH')">High Severity</button>
+            <button class="pill" onclick="setQualityFilter('MEDIUM')">Medium</button>
+            <button class="pill" onclick="setQualityFilter('LOW')">Low</button>
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Severity</th>
+                  <th>Rule ID</th>
+                  <th>File & Line</th>
+                  <th>Description / Diagnostic</th>
+                </tr>
+              </thead>
+              <tbody id="qualityTableBody">
+                <tr><td colspan="4" class="empty-state">No quality defects discovered.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: GRAPH -->
+      <section id="tab-graph" class="tab-pane">
+        <div class="glass-card">
+          <div class="card-header-flex">
+            <h2 class="section-title">Dependency & Call Graph Canvas</h2>
+            <div class="graph-stats-chip" id="graphChip">Nodes: 0 | Edges: 0</div>
+          </div>
+          <div class="canvas-wrapper">
+            <canvas id="graphCanvas" width="1000" height="480"></canvas>
+            <div class="canvas-hint">Drag nodes to reposition • Scroll to zoom • Interactive NetworkX visualizer</div>
+          </div>
+        </div>
+
+        <div class="glass-card" style="margin-top: 24px;">
+          <h2 class="section-title">Top Fan-In Components (Most Critical Central Symbols)</h2>
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Symbol</th>
+                  <th>Fan-In (Dependents)</th>
+                  <th>Fan-Out (Dependencies)</th>
+                </tr>
+              </thead>
+              <tbody id="topFanInBody">
+                <tr><td colspan="3" class="empty-state">No graph data.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 6: RISK -->
+      <section id="tab-risk" class="tab-pane">
+        <div class="glass-card">
+          <h2 class="section-title">Predictive Commit Risk & Machine Learning Summary</h2>
+          <div class="metrics-grid" style="margin-top: 14px;">
+            <div class="metric-box">
+              <span class="mb-label">Commits Evaluated</span>
+              <span class="mb-val" id="riskTotalCommits">--</span>
+            </div>
+            <div class="metric-box">
+              <span class="mb-label">Avg Risk Score</span>
+              <span class="mb-val" id="riskAvgScore">--</span>
+            </div>
+            <div class="metric-box">
+              <span class="mb-label">High / Critical Commits</span>
+              <span class="mb-val text-rose" id="riskHighCommits">--</span>
+            </div>
+            <div class="metric-box">
+              <span class="mb-label">ML Model Status</span>
+              <span class="mb-val text-cyan" id="riskModelStatus">Random Forest</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="glass-card" style="margin-top: 24px;">
+          <h2 class="section-title">Commit Defect Risk Breakdown</h2>
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Commit Hash & Message</th>
+                  <th>Author</th>
+                  <th>Risk Score</th>
+                  <th>Risk Tier</th>
+                  <th>ML Defect Prob</th>
+                  <th>Blast Radius</th>
+                  <th>Key Risk Factors</th>
+                </tr>
+              </thead>
+              <tbody id="riskTableBody">
+                <tr><td colspan="7" class="empty-state">No commit evaluations available.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
+

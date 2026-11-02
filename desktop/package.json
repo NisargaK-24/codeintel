@@ -1,0 +1,17 @@
+{
+  "name": "codeintel-desktop",
+  "version": "0.1.0",
+  "description": "CodeIntel Desktop UI — Intelligent Zombie Code Detection and Predictive Commit Risk Analysis",
+  "main": "ui/index.html",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "preview": "tauri dev --no-watch"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0"
+  },
+  "author": "CodeIntel Project Team",
+  "license": "MIT"
+}
+

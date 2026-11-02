@@ -41,6 +41,50 @@ Repository
 
 ---
 
+## Standalone Desktop Software Application
+
+CodeIntel runs as a standalone desktop application with a single click or command:
+
+```bash
+# Option 1: Double-click launcher (Windows)
+CodeIntel.bat
+
+# Option 2: Run native GUI via Python
+python desktop_app.py
+# or:
+python run_app.py
+
+# Option 3: Launch without console window
+pythonw CodeIntel.pyw
+
+# Option 4: Launch local web portal
+python run_app.py --web
+```
+
+### Standalone Software Features
+1. **Browse Folder Dialog & Manual Path Input**: Select any directory on any drive (e.g. `C:\Users\...\MyProject`, `D:\repo`) without opening terminal windows or navigating directories.
+2. **One-Click Unified Pipeline**: Executes all 8 analysis stages dynamically from the "Analyze Codebase" button with a real-time progress bar and stage status.
+3. **8 Interactive Tabs**:
+   - 📊 **Architecture Overview**: Health score (0-100), repository stats, executive insights, limitations & warnings.
+   - 🧟 **Zombie Code Detection**: Interactive table of candidate dead functions/methods with suspicion scores and confidence badges.
+   - 🛡️ **Code Quality (CQ001-CQ008)**: Cyclomatic complexity, deep nesting, unused imports, secrets, etc.
+   - 🕸️ **Dependency Graph**: Multi-relational call graph metrics, fan-in/fan-out hubs, and circular dependency loops.
+   - 📜 **Git History**: Local commits, authors, diff churn (+/- lines), and commit messages.
+   - 💥 **Change Impact**: Blast radius analysis mapping commit changes to AST symbols and tracing ripple paths.
+   - ⚡ **Commit Risk (ML)**: Defect likelihood prediction using local Random Forest and heuristic blending.
+   - 🌐 **Languages & Files**: Discovered languages, AST parser readiness, and line counts.
+4. **Rich Human-Readable Explanations**: Selecting any item in the tables displays a detailed inspector panel answering:
+   - **What was detected**
+   - **Where detected** (file and exact line)
+   - **Why detected** (scoring rules, zero in-degree callers, complexity threshold)
+   - **Evidence breakdown** (individual heuristic weights and AST points)
+   - **What it means** (architectural risk, dead weight, cognitive load)
+   - **Recommended action** (actionable advice; cautionary guidance that suspected code is not automatically safe to delete).
+5. **Standalone Report Export**: Export complete self-contained HTML reports (`Export HTML Report` button), JSON representations, or Markdown summaries.
+6. **Windows .exe Packaging**: Package into a portable Windows executable using `python build_exe.py`.
+
+---
+
 ## Installation
 
 Ensure Python 3.10+ is installed.

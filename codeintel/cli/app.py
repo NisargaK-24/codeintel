@@ -11,6 +11,7 @@ from codeintel.config.settings import settings
 from codeintel.git.repository import GitRepository
 from codeintel.graph.dependency_graph import DependencyGraph
 from codeintel.graph.graph_analyzer import GraphAnalyzer
+
 from codeintel.impact.analyzer import ImpactAnalyzer
 from codeintel.parser.analyzer import CodeAnalyzer
 from codeintel.quality.analyzer import QualityAnalyzer
@@ -239,6 +240,31 @@ def zombie_cmd(
             "; ".join(c.reasons[:2])
         )
     console.print(zombie_table)
+
+@app.command("my-feature")
+def my_feature_cmd(
+    path: str = typer.Argument(".", help="Path to repository directory"),
+    json_output: bool = typer.Option(False, "--json", help="Output results in JSON format"),
+    threshold: int = typer.Option(10, "--threshold", "-t", help="Custom threshold value"),
+):
+    """Short summary here — this docstring appears in `codeintel --help`."""
+    target = Path(path).resolve()
+
+    # 1. Execute your feature logic
+    # result = MyFeatureAnalyzer().run(target)
+
+    # 2. JSON output handling
+    if json_output:
+        # typer.echo(json.dumps(result, indent=2))
+        return
+
+    # 3. Rich dashboard / terminal display
+    console.print(Panel(
+        f"[bold cyan]Target:[/bold cyan] {target}\n"
+        f"[bold]Threshold:[/bold] {threshold}",
+        title="[bold green]My Feature Results[/bold green]",
+        border_style="green"
+    ))
 
 
 @app.command("quality")
@@ -501,6 +527,9 @@ def analyze_cmd(
         impact_analyzer = ImpactAnalyzer(code_index, graph_analyzer)
         head_impact = impact_analyzer.analyze_commit(git_state.commits[0])
 
+    #trying new feature
+
+
     if json_output:
         combined = {
             "repository": scan_result.repository.model_dump(),
@@ -755,4 +784,35 @@ def web_cmd(
     console.print(f"[bold green]Open in browser:[/bold green] [bold underline]http://{host}:{port}[/bold underline]")
     console.print("[dim]Press Ctrl+C to stop server.[/dim]\n")
     run_server(str(target), host=host, port=port)
+
+
+@app.command("desktop")
+def desktop_cmd(
+    path: str = typer.Argument(".", help="Path to repository directory to analyze"),
+    port: int = typer.Option(8000, "--port", "-p", help="Server port"),
+):
+    """Launch CodeIntel Software UI with auto-opened desktop window/browser."""
+    import threading
+    import webbrowser
+    import time
+
+    target = Path(path).resolve()
+    url = f"http://127.0.0.1:{port}"
+    console.print(f"[bold cyan]Launching CodeIntel Desktop UI for:[/bold cyan] {target}")
+    console.print(f"[bold green]Opening:[/bold green] [bold underline]{url}[/bold underline]")
+
+    def open_ui():
+        time.sleep(1.2)
+        try:
+            import webview
+            webview.create_window("CodeIntel Desktop", url, width=1360, height=860, background_color="#0b0f19")
+            webview.start()
+            return
+        except Exception:
+            pass
+        webbrowser.open_new_tab(url)
+
+    threading.Thread(target=open_ui, daemon=True).start()
+    run_server(str(target), host="127.0.0.1", port=port)
+
 

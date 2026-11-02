@@ -10,32 +10,57 @@ from codeintel.scanner.exclusions import ExclusionManager
 from codeintel.scanner.gitignore import GitIgnoreMatcher
 
 LANGUAGE_EXTENSION_MAP: Dict[str, str] = {
+    # Python
     ".py": "Python",
     ".pyw": "Python",
+    # JavaScript & TypeScript
     ".js": "JavaScript",
     ".jsx": "JavaScript",
     ".mjs": "JavaScript",
     ".cjs": "JavaScript",
     ".ts": "TypeScript",
     ".tsx": "TypeScript",
+    # Modern Web Frameworks & UI
+    ".astro": "Astro",
+    ".vue": "Vue",
+    ".svelte": "Svelte",
+    # Markup & Stylesheets
     ".html": "HTML",
     ".htm": "HTML",
     ".css": "CSS",
     ".scss": "SCSS",
     ".sass": "SASS",
+    ".less": "Less",
+    # Data & Serialization
     ".json": "JSON",
-    ".md": "Markdown",
-    ".markdown": "Markdown",
-    ".rst": "ReStructuredText",
+    ".jsonc": "JSON",
+    ".json5": "JSON",
     ".yaml": "YAML",
     ".yml": "YAML",
     ".toml": "TOML",
     ".xml": "XML",
+    ".svg": "SVG",
+    ".csv": "CSV",
+    ".tsv": "CSV",
+    # Documentation & Prose
+    ".md": "Markdown",
+    ".markdown": "Markdown",
+    ".mdx": "Markdown",
+    ".rst": "ReStructuredText",
+    ".txt": "Text",
+    # Database & Query
     ".sql": "SQL",
+    ".prisma": "Prisma",
+    ".graphql": "GraphQL",
+    ".gql": "GraphQL",
+    # Shell Scripting
     ".sh": "Shell",
     ".bash": "Shell",
+    ".zsh": "Shell",
     ".ps1": "PowerShell",
     ".bat": "Batch",
+    ".cmd": "Batch",
+    # Systems & Compiled Languages
     ".c": "C",
     ".h": "C/C++ Header",
     ".cpp": "C++",
@@ -45,21 +70,66 @@ LANGUAGE_EXTENSION_MAP: Dict[str, str] = {
     ".go": "Go",
     ".java": "Java",
     ".kt": "Kotlin",
+    ".cs": "C#",
+    ".swift": "Swift",
+    ".dart": "Dart",
+    ".scala": "Scala",
     ".rb": "Ruby",
     ".php": "PHP",
+    ".r": "R",
+    ".lua": "Lua",
+    ".pl": "Perl",
+    ".pm": "Perl",
+    ".ex": "Elixir",
+    ".exs": "Elixir",
+    ".clj": "Clojure",
+    ".cljs": "Clojure",
+    ".zig": "Zig",
+    ".nim": "Nim",
+    ".sol": "Solidity",
+    ".proto": "Protobuf",
+    # Config & Environment
     ".ini": "Config",
     ".cfg": "Config",
     ".conf": "Config",
+    ".env": "Environment",
+    ".gitignore": "Git Config",
+    ".gitattributes": "Git Config",
+    ".gitmodules": "Git Config",
+    ".editorconfig": "Config",
+    ".log": "Log",
+}
+
+WELL_KNOWN_FILENAMES: Dict[str, str] = {
+    "dockerfile": "Dockerfile",
+    "containerfile": "Dockerfile",
+    "makefile": "Makefile",
+    "gnumakefile": "Makefile",
+    "jenkinsfile": "Jenkinsfile",
+    "procfile": "Procfile",
+    "license": "License",
+    "license.md": "License",
+    "license.txt": "License",
+    "copying": "License",
+    ".gitignore": "Git Config",
+    ".gitattributes": "Git Config",
+    ".gitmodules": "Git Config",
+    ".editorconfig": "Config",
+    ".prettierrc": "Config",
+    ".eslintrc": "Config",
+    ".babelrc": "Config",
 }
 
 
 def detect_language(file_path: Path) -> str:
     """Detect language based on extension or well-known filenames."""
     filename = file_path.name.lower()
-    if filename in {"dockerfile", "containerfile"}:
+    if filename in WELL_KNOWN_FILENAMES:
+        return WELL_KNOWN_FILENAMES[filename]
+    if filename.startswith(".env"):
+        return "Environment"
+    if filename.startswith("dockerfile"):
         return "Dockerfile"
-    if filename in {"makefile", "gnumakefile"}:
-        return "Makefile"
     suffix = file_path.suffix.lower()
     return LANGUAGE_EXTENSION_MAP.get(suffix, "Unknown")
 

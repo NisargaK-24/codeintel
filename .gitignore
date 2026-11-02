@@ -59,3 +59,9 @@ venv.bak/
 scratch/
 tmp/
 *.log
+
+# Node & Tauri
+node_modules/
+desktop/node_modules/
+desktop/src-tauri/target/
+target/

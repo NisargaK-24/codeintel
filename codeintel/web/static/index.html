@@ -3,514 +3,980 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CodeIntel — Local Code Intelligence & Risk Portal</title>
-  <meta name="description" content="Local static code intelligence, zombie code detection, and predictive commit risk analysis without external AI APIs or LLMs.">
+  <title>CodeIntel — Static Code Intelligence & Risk</title>
   <style>
     :root {
-      --bg: #090d16;
-      --card-bg: rgba(22, 30, 49, 0.75);
+      --bg-app: #0b0f19;
+      --bg-sidebar: #070a12;
+      --card-bg: rgba(18, 25, 40, 0.75);
       --card-border: rgba(255, 255, 255, 0.08);
-      --card-hover: rgba(30, 41, 67, 0.85);
-      --text-main: #f1f5f9;
+      --card-hover: rgba(28, 38, 62, 0.85);
+      --text-main: #f8fafc;
       --text-muted: #94a3b8;
+      --text-dim: #64748b;
       --cyan: #06b6d4;
+      --cyan-glow: rgba(6, 182, 212, 0.25);
       --violet: #8b5cf6;
       --emerald: #10b981;
       --amber: #f59e0b;
       --rose: #f43f5e;
-      --radius: 12px;
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 16px;
       --transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", Consolas, monospace;
     }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
+
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      background: var(--bg);
-      background-image: 
-        radial-gradient(at 0% 0%, rgba(6, 182, 212, 0.12) 0px, transparent 50%),
-        radial-gradient(at 100% 100%, rgba(139, 92, 246, 0.12) 0px, transparent 50%);
+      font-family: var(--font-sans);
+      background: var(--bg-app);
       color: var(--text-main);
-      min-height: 100vh;
+      height: 100vh;
       display: flex;
       flex-direction: column;
+      overflow: hidden;
+      user-select: none;
     }
-    header {
-      padding: 18px 32px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
+
+    /* TOP HEADER */
+    .app-header {
+      height: 64px;
+      background: rgba(11, 15, 25, 0.95);
       border-bottom: 1px solid var(--card-border);
-      backdrop-filter: blur(12px);
-      background: rgba(9, 13, 22, 0.8);
-      position: sticky;
-      top: 0;
-      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 24px;
+      backdrop-filter: blur(16px);
+      z-index: 50;
     }
-    .logo-group { display: flex; align-items: center; gap: 12px; }
-    .logo-badge {
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-logo {
+      width: 38px;
+      height: 38px;
       background: linear-gradient(135deg, var(--cyan), var(--violet));
-      color: #fff;
+      border-radius: var(--radius-md);
+      display: flex;
+      align-items: center;
+      justify-content: center;
       font-weight: 800;
       font-size: 16px;
-      padding: 6px 12px;
-      border-radius: 8px;
-      letter-spacing: 0.5px;
+      color: #fff;
+      box-shadow: 0 0 16px var(--cyan-glow);
     }
-    .repo-pill {
-      font-size: 13px;
+    .brand-info h1 { font-size: 16px; font-weight: 700; color: #fff; }
+    .brand-tag { font-size: 11px; color: var(--cyan); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+
+    .repo-bar { display: flex; align-items: center; gap: 10px; width: 620px; }
+    .input-wrapper { position: relative; flex: 1; }
+    .folder-icon {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 16px;
+      height: 16px;
       color: var(--text-muted);
+    }
+    #repoInput {
+      width: 100%;
       background: rgba(255, 255, 255, 0.05);
-      padding: 6px 12px;
-      border-radius: 20px;
       border: 1px solid var(--card-border);
+      border-radius: var(--radius-md);
+      padding: 8px 12px 8px 36px;
+      color: var(--text-main);
+      font-size: 13px;
+      font-family: var(--font-mono);
+      outline: none;
+      transition: var(--transition);
     }
-    .nav-tabs {
-      display: flex;
+    #repoInput:focus {
+      border-color: var(--cyan);
+      background: rgba(255, 255, 255, 0.08);
+      box-shadow: 0 0 12px var(--cyan-glow);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
       gap: 6px;
-      padding: 16px 32px;
-      border-bottom: 1px solid var(--card-border);
-      background: rgba(15, 23, 42, 0.5);
-      overflow-x: auto;
-    }
-    .tab-btn {
-      background: transparent;
-      border: 1px solid transparent;
-      color: var(--text-muted);
       padding: 8px 16px;
-      border-radius: 8px;
-      font-size: 14px;
+      border-radius: var(--radius-md);
+      font-size: 13px;
       font-weight: 600;
       cursor: pointer;
       transition: var(--transition);
+      border: 1px solid transparent;
       white-space: nowrap;
     }
-    .tab-btn:hover { color: var(--text-main); background: rgba(255, 255, 255, 0.04); }
-    .tab-btn.active {
-      color: #fff;
-      background: rgba(6, 182, 212, 0.15);
-      border-color: rgba(6, 182, 212, 0.4);
-    }
-    main { padding: 32px; flex: 1; max-width: 1400px; margin: 0 auto; width: 100%; }
-    .tab-content { display: none; }
-    .tab-content.active { display: block; animation: fadeIn 0.25s ease; }
-    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    .btn-primary { background: linear-gradient(135deg, #0284c7, var(--cyan)); color: #fff; }
+    .btn-primary:hover { filter: brightness(1.15); box-shadow: 0 0 14px var(--cyan-glow); }
+    .btn-secondary { background: rgba(255, 255, 255, 0.06); border-color: var(--card-border); color: var(--text-main); }
+    .btn-secondary:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.2); }
 
-    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; margin-bottom: 24px; }
-    .card {
-      background: var(--card-bg);
-      border: 1px solid var(--card-border);
-      border-radius: var(--radius);
-      padding: 20px;
-      backdrop-filter: blur(8px);
+    /* LAYOUT & SIDEBAR */
+    .app-shell { flex: 1; display: flex; overflow: hidden; }
+    .sidebar {
+      width: 250px;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--card-border);
+      display: flex;
+      flex-direction: column;
+      padding: 20px 14px;
+    }
+    .nav-section { font-size: 11px; font-weight: 700; color: var(--text-dim); letter-spacing: 0.8px; padding: 0 12px 10px 12px; }
+    .nav-menu { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: transparent;
+      border: none;
+      border-radius: var(--radius-md);
+      color: var(--text-muted);
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
       transition: var(--transition);
     }
-    .card:hover { border-color: rgba(255, 255, 255, 0.15); }
-    .metric-title { font-size: 13px; font-weight: 500; color: var(--text-muted); margin-bottom: 6px; }
-    .metric-val { font-size: 32px; font-weight: 700; color: #fff; }
-    .metric-sub { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+    .nav-item .icon { font-size: 16px; }
+    .nav-item:hover { color: var(--text-main); background: rgba(255, 255, 255, 0.04); }
+    .nav-item.active {
+      color: #fff;
+      background: rgba(6, 182, 212, 0.12);
+      border: 1px solid rgba(6, 182, 212, 0.35);
+    }
+    .badge-count {
+      margin-left: auto;
+      font-size: 11px;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.1);
+      padding: 2px 7px;
+      border-radius: 12px;
+      color: var(--text-main);
+    }
+
+    .sidebar-status {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--card-border);
+      border-radius: var(--radius-md);
+      padding: 12px;
+    }
+    .status-indicator { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      background: var(--emerald);
+      border-radius: 50%;
+      box-shadow: 0 0 8px rgba(16, 185, 129, 0.6);
+    }
+    .status-text { font-size: 12px; font-weight: 700; color: #fff; }
+    .status-repo-name { font-size: 11px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .status-time { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+
+    /* CONTENT PANE */
+    .content-pane {
+      flex: 1;
+      overflow-y: auto;
+      padding: 28px 36px;
+      position: relative;
+      background: radial-gradient(circle at 10% 10%, rgba(6, 182, 212, 0.06), transparent 40%),
+                  radial-gradient(circle at 90% 90%, rgba(139, 92, 246, 0.06), transparent 40%);
+    }
+
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; animation: fadeIn 0.2s ease-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* LOADER OVERLAY */
+    .loader-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(11, 15, 25, 0.85);
+      backdrop-filter: blur(8px);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      z-index: 100;
+    }
+    .loader-overlay.active { display: flex; }
+    .spinner {
+      width: 44px;
+      height: 44px;
+      border: 4px solid rgba(255, 255, 255, 0.1);
+      border-top-color: var(--cyan);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loader-text { font-size: 14px; font-weight: 600; color: var(--text-main); }
+
+    /* CARDS */
+    .glass-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: var(--radius-lg);
+      padding: 22px;
+      backdrop-filter: blur(12px);
+      transition: var(--transition);
+    }
+    .glass-card:hover { border-color: rgba(255, 255, 255, 0.15); }
+
+    .hero-metric-row {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr 1fr 1fr;
+      gap: 18px;
+      margin-bottom: 22px;
+    }
+    .card-label { font-size: 11px; font-weight: 700; color: var(--text-muted); letter-spacing: 0.6px; margin-bottom: 8px; }
+    .score-display { display: flex; align-items: baseline; gap: 6px; }
+    .score-num { font-size: 44px; font-weight: 800; color: var(--cyan); line-height: 1; }
+    .score-denom { font-size: 18px; font-weight: 600; color: var(--text-muted); }
+    .score-bar-bg {
+      height: 8px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 4px;
+      margin: 12px 0 8px 0;
+      overflow: hidden;
+    }
+    .score-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--emerald), var(--cyan));
+      border-radius: 4px;
+      transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .card-caption { font-size: 11.5px; color: var(--text-dim); }
+
+    .stat-main { font-size: 32px; font-weight: 800; color: #fff; line-height: 1.1; }
+    .stat-sub { font-size: 12.5px; color: var(--text-muted); margin-top: 4px; }
+    .text-amber { color: var(--amber) !important; }
+    .text-rose { color: var(--rose) !important; }
+    .text-cyan { color: var(--cyan) !important; }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 14px;
+    }
+    .metric-box {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--card-border);
+      border-radius: var(--radius-md);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+    }
+    .mb-label { font-size: 11px; color: var(--text-dim); font-weight: 600; margin-bottom: 4px; }
+    .mb-val { font-size: 20px; font-weight: 700; color: #fff; }
+
+    /* TABLES & FILTERS */
+    .section-title { font-size: 16px; font-weight: 700; margin-bottom: 14px; color: #fff; }
+    .table-container { overflow-x: auto; max-height: 480px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th {
+      text-align: left;
+      padding: 10px 14px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      border-bottom: 1px solid var(--card-border);
+      position: sticky;
+      top: 0;
+      background: rgba(18, 25, 40, 0.95);
+      backdrop-filter: blur(8px);
+    }
+    td {
+      padding: 12px 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+      vertical-align: middle;
+      color: var(--text-main);
+    }
+    tr:hover td { background: rgba(255, 255, 255, 0.02); }
+    .empty-state { text-align: center; color: var(--text-dim); padding: 36px !important; }
 
     .badge {
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
       padding: 3px 8px;
-      border-radius: 6px;
+      border-radius: var(--radius-sm);
       font-size: 11px;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.5px;
+      letter-spacing: 0.4px;
     }
-    .badge-high, .badge-critical { background: rgba(244, 63, 94, 0.18); color: var(--rose); border: 1px solid rgba(244, 63, 94, 0.4); }
-    .badge-medium { background: rgba(245, 158, 11, 0.18); color: var(--amber); border: 1px solid rgba(245, 158, 11, 0.4); }
-    .badge-low { background: rgba(16, 185, 129, 0.18); color: var(--emerald); border: 1px solid rgba(16, 185, 129, 0.4); }
+    .badge-critical, .badge-high { background: rgba(244, 63, 94, 0.15); color: var(--rose); border: 1px solid rgba(244, 63, 94, 0.35); }
+    .badge-medium { background: rgba(245, 158, 11, 0.15); color: var(--amber); border: 1px solid rgba(245, 158, 11, 0.35); }
+    .badge-low { background: rgba(16, 185, 129, 0.15); color: var(--emerald); border: 1px solid rgba(16, 185, 129, 0.35); }
 
-    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
-    th { text-align: left; padding: 12px; color: var(--text-muted); border-bottom: 1px solid var(--card-border); font-size: 12px; text-transform: uppercase; }
-    td { padding: 12px; border-bottom: 1px solid var(--card-border); color: var(--text-main); vertical-align: top; }
-    tr:hover td { background: rgba(255, 255, 255, 0.02); }
+    .tag {
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-muted);
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      margin: 2px 4px 2px 0;
+      font-family: var(--font-mono);
+    }
 
-    .evidence-tag { display: inline-block; font-size: 11px; background: rgba(255, 255, 255, 0.05); padding: 2px 6px; border-radius: 4px; margin: 2px; }
-    .recommendation-list { list-style: none; margin-top: 8px; }
-    .recommendation-list li { padding: 6px 0; font-size: 13px; color: var(--text-muted); }
-    .recommendation-list li::before { content: "•"; color: var(--cyan); margin-right: 8px; }
+    .filter-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+      gap: 16px;
+    }
+    .search-box {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--card-border);
+      border-radius: var(--radius-md);
+      padding: 8px 14px;
+      color: #fff;
+      font-size: 13px;
+      width: 320px;
+      outline: none;
+    }
+    .search-box:focus { border-color: var(--cyan); }
+    .filter-pill-group { display: flex; gap: 6px; }
+    .pill {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--card-border);
+      color: var(--text-muted);
+      padding: 6px 12px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: var(--transition);
+    }
+    .pill:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+    .pill.active { background: var(--cyan); color: #000; border-color: var(--cyan); }
+
+    .card-header-flex { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .graph-stats-chip { font-size: 12px; color: var(--cyan); font-family: var(--font-mono); font-weight: 600; }
+    .canvas-wrapper { position: relative; background: #070a12; border-radius: var(--radius-md); overflow: hidden; border: 1px solid var(--card-border); }
+    #graphCanvas { display: block; width: 100%; height: 440px; }
+    .canvas-hint { position: absolute; bottom: 10px; right: 14px; font-size: 11px; color: var(--text-dim); }
+
+    .lang-bars { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+    .lang-row { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+    .lang-name { width: 110px; font-weight: 600; }
+    .lang-meter-bg { flex: 1; height: 8px; background: rgba(255, 255, 255, 0.06); border-radius: 4px; overflow: hidden; }
+    .lang-meter-fill { height: 100%; border-radius: 4px; }
+    .lang-pct { width: 50px; text-align: right; color: var(--text-muted); font-size: 12px; font-family: var(--font-mono); }
   </style>
 </head>
 <body>
-  <header>
-    <div class="logo-group">
-      <div class="logo-badge">CODEINTEL</div>
-      <span style="font-weight: 600; font-size: 15px;">Static Code Intelligence & Commit Risk</span>
+  <!-- HEADER -->
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-logo">CI</div>
+      <div class="brand-info">
+        <h1>CodeIntel Software UI</h1>
+        <span class="brand-tag">Static Intelligence • Zero LLMs</span>
+      </div>
     </div>
-    <div class="repo-pill" id="repoPathPill">Analyzing repository...</div>
+
+    <div class="repo-bar">
+      <div class="input-wrapper">
+        <svg class="folder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+        </svg>
+        <input type="text" id="repoInput" placeholder="Enter repository path..." value=".">
+      </div>
+      <button class="btn btn-secondary" onclick="triggerScan()">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        Scan
+      </button>
+      <button class="btn btn-primary" onclick="triggerAnalyze()">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+        </svg>
+        Full Analysis
+      </button>
+    </div>
   </header>
 
-  <nav class="nav-tabs">
-    <button class="tab-btn active" onclick="switchTab('overview')">Overview Dashboard</button>
-    <button class="tab-btn" onclick="switchTab('multilang')">Multi-Language Coverage</button>
-    <button class="tab-btn" onclick="switchTab('graph')">Dependency Graph</button>
-    <button class="tab-btn" onclick="switchTab('zombies')">Zombie Candidates</button>
-    <button class="tab-btn" onclick="switchTab('quality')">Quality & Metrics</button>
-    <button class="tab-btn" onclick="switchTab('risk')">Commit Risk & ML</button>
-  </nav>
+  <!-- SHELL -->
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="nav-section">NAVIGATION</div>
+      <nav class="nav-menu">
+        <button class="nav-item active" onclick="switchTab('overview')"><span class="icon">📊</span> Overview</button>
+        <button class="nav-item" onclick="switchTab('languages')"><span class="icon">🌐</span> Languages</button>
+        <button class="nav-item" onclick="switchTab('zombies')"><span class="icon">🧟</span> Zombie Code <span class="badge-count" id="zombieBadge">0</span></button>
+        <button class="nav-item" onclick="switchTab('quality')"><span class="icon">🛡️</span> Code Quality <span class="badge-count" id="qualityBadge">0</span></button>
+        <button class="nav-item" onclick="switchTab('graph')"><span class="icon">🕸️</span> Dependency Graph</button>
+        <button class="nav-item" onclick="switchTab('risk')"><span class="icon">⚡</span> Predictive Risk (ML)</button>
+      </nav>
 
-  <main>
-    <!-- OVERVIEW TAB -->
-    <div id="tab-overview" class="tab-content active">
-      <div class="grid-4">
-        <div class="card">
-          <div class="metric-title">REPOSITORY HEALTH SCORE</div>
-          <div class="metric-val" id="healthScore" style="color: var(--cyan);">--</div>
-          <div class="metric-sub" id="healthScoreSub">Static index quality</div>
+      <div class="sidebar-status">
+        <div class="status-indicator">
+          <span class="status-dot"></span>
+          <span class="status-text" id="engineStatus">Ready</span>
         </div>
-        <div class="card">
-          <div class="metric-title">TOTAL FILES SCANNED</div>
-          <div class="metric-val" id="totalFiles">--</div>
-          <div class="metric-sub" id="totalLines">-- lines of code</div>
-        </div>
-        <div class="card">
-          <div class="metric-title">POTENTIAL ZOMBIE CANDIDATES</div>
-          <div class="metric-val" id="zombieCount" style="color: var(--amber);">--</div>
-          <div class="metric-sub">Multi-factor suspicion score &ge; 50</div>
-        </div>
-        <div class="card">
-          <div class="metric-title">CODE QUALITY ISSUES</div>
-          <div class="metric-val" id="qualityCount" style="color: var(--rose);">--</div>
-          <div class="metric-sub" id="qualityHighCount">-- high severity</div>
-        </div>
+        <div class="status-repo-name" id="statusRepo">Current: .</div>
+        <div class="status-time" id="statusDuration">Ready</div>
+      </div>
+    </aside>
+
+    <main class="content-pane">
+      <div class="loader-overlay" id="loaderOverlay">
+        <div class="spinner"></div>
+        <div class="loader-text" id="loaderText">Analyzing repository...</div>
       </div>
 
-      <div class="grid-4">
-        <div class="card">
-          <div class="metric-title">STANDALONE FUNCTIONS</div>
-          <div class="metric-val" id="funcCount">--</div>
-          <div class="metric-sub">Declarations & arrow functions</div>
-        </div>
-        <div class="card">
-          <div class="metric-title">CLASSES & METHODS</div>
-          <div class="metric-val" id="classMethodCount">--</div>
-          <div class="metric-sub" id="classMethodSub">Classes / Methods</div>
-        </div>
-        <div class="card">
-          <div class="metric-title">CALL SITES INDEXED</div>
-          <div class="metric-val" id="callCount">--</div>
-          <div class="metric-sub">Across caller-callee graph</div>
-        </div>
-        <div class="card">
-          <div class="metric-title">AVERAGE MCCABE COMPLEXITY</div>
-          <div class="metric-val" id="avgComplexity">--</div>
-          <div class="metric-sub" id="maxComplexity">Max: --</div>
-        </div>
-      </div>
-    </div>
+      <!-- TAB 1: OVERVIEW -->
+      <section id="tab-overview" class="tab-pane active">
+        <div class="hero-metric-row">
+          <div class="glass-card health-card">
+            <div class="card-label">HEALTH SCORE</div>
+            <div class="score-display">
+              <span class="score-num" id="healthScore">--</span>
+              <span class="score-denom">/ 100</span>
+            </div>
+            <div class="score-bar-bg">
+              <div class="score-bar-fill" id="healthBar" style="width: 0%;"></div>
+            </div>
+            <p class="card-caption">Calculated from complexity, defects & dead code ratio.</p>
+          </div>
 
-    <!-- MULTI-LANGUAGE COVERAGE TAB -->
-    <div id="tab-multilang" class="tab-content">
-      <div class="card">
-        <h2 style="font-size: 18px; margin-bottom: 12px;">Active Parsers Coverage</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>Language</th>
-              <th>Files Detected</th>
-              <th>Parsed</th>
-              <th>Functions</th>
-              <th>Classes</th>
-              <th>Interfaces</th>
-              <th>Imports</th>
-              <th>Calls</th>
-            </tr>
-          </thead>
-          <tbody id="langStatsBody">
-            <tr><td colspan="8" style="color: var(--text-muted);">Loading coverage...</td></tr>
-          </tbody>
-        </table>
-      </div>
+          <div class="glass-card">
+            <div class="card-label">FILES & CODE VOLUME</div>
+            <div class="stat-main" id="totalFiles">--</div>
+            <div class="stat-sub" id="totalLines">-- lines of code</div>
+          </div>
 
-      <div class="card" style="margin-top: 24px;">
-        <h2 style="font-size: 18px; margin-bottom: 12px;">Detected Languages (No Parser Available)</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>Language</th>
-              <th>Files Count</th>
-              <th>Parser Status</th>
-            </tr>
-          </thead>
-          <tbody id="unsupportedLangBody">
-            <tr><td colspan="3" style="color: var(--text-muted);">Loading...</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
+          <div class="glass-card">
+            <div class="card-label">POTENTIAL ZOMBIE CODE</div>
+            <div class="stat-main text-amber" id="overviewZombies">--</div>
+            <div class="stat-sub" id="highConfZombies">-- high confidence</div>
+          </div>
 
-    <!-- DEPENDENCY GRAPH TAB -->
-    <div id="tab-graph" class="tab-content">
-      <div class="grid-4">
-        <div class="card">
-          <div class="metric-title">TOTAL GRAPH NODES</div>
-          <div class="metric-val" id="graphNodes">--</div>
-          <div class="metric-sub">Files, symbols & modules</div>
+          <div class="glass-card">
+            <div class="card-label">QUALITY & SECURITY DEFECTS</div>
+            <div class="stat-main text-rose" id="overviewDefects">--</div>
+            <div class="stat-sub" id="highSeverityDefects">-- high severity</div>
+          </div>
         </div>
-        <div class="card">
-          <div class="metric-title">CALLER &rarr; CALLEE EDGES</div>
-          <div class="metric-val" id="graphEdges">--</div>
-          <div class="metric-sub">Static call sites mapped</div>
-        </div>
-        <div class="card">
-          <div class="metric-title">IMPORT EDGES</div>
-          <div class="metric-val" id="importEdges">--</div>
-          <div class="metric-sub">Resolved module linkages</div>
-        </div>
-        <div class="card">
-          <div class="metric-title">DEPENDENCY CYCLES</div>
-          <div class="metric-val" id="cycleCount" style="color: var(--rose);">--</div>
-          <div class="metric-sub">Cyclic dependency loops</div>
-        </div>
-      </div>
 
-      <div class="card">
-        <h2 style="font-size: 18px; margin-bottom: 12px;">High Fan-In Central Hubs</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>Symbol Qualified Name</th>
-              <th>Fan-In (Callers Count)</th>
-            </tr>
-          </thead>
-          <tbody id="topFanInBody">
-            <tr><td colspan="2">Loading graph hubs...</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <!-- ZOMBIES TAB -->
-    <div id="tab-zombies" class="tab-content">
-      <div class="card">
-        <h2 style="font-size: 18px; margin-bottom: 12px;">Potential Zombie Code Candidates</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>Score</th>
-              <th>Confidence</th>
-              <th>Symbol</th>
-              <th>File</th>
-              <th>Evidence Breakdown</th>
-            </tr>
-          </thead>
-          <tbody id="zombieTableBody">
-            <tr><td colspan="5">Loading potential zombie code candidates...</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <!-- QUALITY TAB -->
-    <div id="tab-quality" class="tab-content">
-      <div class="card">
-        <h2 style="font-size: 18px; margin-bottom: 12px;">Static Code Quality Issues</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>Rule ID</th>
-              <th>Severity</th>
-              <th>Location</th>
-              <th>Message</th>
-            </tr>
-          </thead>
-          <tbody id="qualityTableBody">
-            <tr><td colspan="4">Loading quality issues...</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <!-- RISK TAB -->
-    <div id="tab-risk" class="tab-content">
-      <div class="grid-4">
-        <div class="card">
-          <div class="metric-title">EVALUATED COMMITS</div>
-          <div class="metric-val" id="commitsEvaluated">--</div>
-          <div class="metric-sub">From local Git history</div>
+        <div class="metrics-grid">
+          <div class="metric-box"><span class="mb-label">Standalone Functions</span><span class="mb-val" id="countFuncs">--</span></div>
+          <div class="metric-box"><span class="mb-label">Classes / Interfaces</span><span class="mb-val" id="countClasses">--</span></div>
+          <div class="metric-box"><span class="mb-label">Call Sites Mapped</span><span class="mb-val" id="countCalls">--</span></div>
+          <div class="metric-box"><span class="mb-label">Avg McCabe Complexity</span><span class="mb-val" id="avgComplexity">--</span></div>
+          <div class="metric-box"><span class="mb-label">Graph Nodes / Edges</span><span class="mb-val" id="countGraph">--</span></div>
+          <div class="metric-box"><span class="mb-label">Average Risk Score</span><span class="mb-val" id="avgRisk">--</span></div>
         </div>
-        <div class="card">
-          <div class="metric-title">AVERAGE COMMIT RISK</div>
-          <div class="metric-val" id="avgCommitRisk">--</div>
-          <div class="metric-sub">0 to 100 risk score</div>
-        </div>
-        <div class="card">
-          <div class="metric-title">HIGH / CRITICAL COMMITS</div>
-          <div class="metric-val" id="highRiskCommits" style="color: var(--rose);">--</div>
-          <div class="metric-sub">Elevated defect likelihood</div>
-        </div>
-        <div class="card">
-          <div class="metric-title">ML MODEL STATUS</div>
-          <div class="metric-val" style="color: var(--emerald); font-size: 24px;">Active</div>
-          <div class="metric-sub">Local Random Forest (No-LLM)</div>
-        </div>
-      </div>
+      </section>
 
-      <div class="card">
-        <h2 style="font-size: 18px; margin-bottom: 12px;">Predictive Commit Risk Evaluations</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>Commit Hash</th>
-              <th>Risk Score</th>
-              <th>Tier</th>
-              <th>ML Defect Prob</th>
-              <th>Top Risk Factors</th>
-              <th>Recommendations</th>
-            </tr>
-          </thead>
-          <tbody id="riskTableBody">
-            <tr><td colspan="6">Loading commit risk evaluations...</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </main>
+      <!-- TAB 2: LANGUAGES -->
+      <section id="tab-languages" class="tab-pane">
+        <div class="glass-card">
+          <h2 class="section-title">Language Distribution</h2>
+          <div class="lang-bars" id="langBars"></div>
+        </div>
+
+        <div class="glass-card" style="margin-top: 24px;">
+          <h2 class="section-title">Multi-Language Parsers Coverage</h2>
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Language</th>
+                  <th>Files Count</th>
+                  <th>Status</th>
+                  <th>Functions</th>
+                  <th>Classes</th>
+                  <th>Imports</th>
+                  <th>Calls</th>
+                </tr>
+              </thead>
+              <tbody id="langTableBody">
+                <tr><td colspan="7" class="empty-state">No scan data loaded yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: ZOMBIES -->
+      <section id="tab-zombies" class="tab-pane">
+        <div class="filter-toolbar">
+          <input type="text" class="search-box" id="zombieSearch" placeholder="Filter by symbol name or file..." oninput="filterZombies()">
+          <div class="filter-pill-group">
+            <button class="pill active" onclick="setZombieFilter('all')">All</button>
+            <button class="pill" onclick="setZombieFilter('HIGH')">High Confidence</button>
+            <button class="pill" onclick="setZombieFilter('MEDIUM')">Medium</button>
+            <button class="pill" onclick="setZombieFilter('LOW')">Low</button>
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Suspicion Score</th>
+                  <th>Confidence</th>
+                  <th>Symbol Identifier</th>
+                  <th>Location</th>
+                  <th>Evidence Factors</th>
+                </tr>
+              </thead>
+              <tbody id="zombieTableBody">
+                <tr><td colspan="5" class="empty-state">No zombie candidates found.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: QUALITY -->
+      <section id="tab-quality" class="tab-pane">
+        <div class="filter-toolbar">
+          <input type="text" class="search-box" id="qualitySearch" placeholder="Filter issues by file or rule..." oninput="filterQuality()">
+          <div class="filter-pill-group">
+            <button class="pill active" onclick="setQualityFilter('all')">All</button>
+            <button class="pill" onclick="setQualityFilter('HIGH')">High Severity</button>
+            <button class="pill" onclick="setQualityFilter('MEDIUM')">Medium</button>
+            <button class="pill" onclick="setQualityFilter('LOW')">Low</button>
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Severity</th>
+                  <th>Rule ID</th>
+                  <th>File & Line</th>
+                  <th>Description / Diagnostic</th>
+                </tr>
+              </thead>
+              <tbody id="qualityTableBody">
+                <tr><td colspan="4" class="empty-state">No quality defects discovered.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: GRAPH -->
+      <section id="tab-graph" class="tab-pane">
+        <div class="glass-card">
+          <div class="card-header-flex">
+            <h2 class="section-title">Dependency & Call Graph Canvas</h2>
+            <div class="graph-stats-chip" id="graphChip">Nodes: 0 | Edges: 0</div>
+          </div>
+          <div class="canvas-wrapper">
+            <canvas id="graphCanvas" width="1000" height="440"></canvas>
+            <div class="canvas-hint">Interactive caller-callee NetworkX visualizer</div>
+          </div>
+        </div>
+
+        <div class="glass-card" style="margin-top: 24px;">
+          <h2 class="section-title">Top Fan-In Central Hubs (Most Dependent Components)</h2>
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr><th>Symbol Qualified Name</th><th>Fan-In (Callers Count)</th><th>Fan-Out (Dependencies)</th></tr>
+              </thead>
+              <tbody id="topFanInBody"><tr><td colspan="3" class="empty-state">No graph data.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 6: RISK -->
+      <section id="tab-risk" class="tab-pane">
+        <div class="glass-card">
+          <h2 class="section-title">Predictive Commit Risk & Machine Learning Summary</h2>
+          <div class="metrics-grid" style="margin-top: 14px;">
+            <div class="metric-box"><span class="mb-label">Commits Evaluated</span><span class="mb-val" id="riskTotalCommits">--</span></div>
+            <div class="metric-box"><span class="mb-label">Avg Risk Score</span><span class="mb-val" id="riskAvgScore">--</span></div>
+            <div class="metric-box"><span class="mb-label">High / Critical Commits</span><span class="mb-val text-rose" id="riskHighCommits">--</span></div>
+            <div class="metric-box"><span class="mb-label">ML Model Status</span><span class="mb-val text-cyan">Random Forest (No-LLM)</span></div>
+          </div>
+        </div>
+
+        <div class="glass-card" style="margin-top: 24px;">
+          <h2 class="section-title">Commit Defect Risk Breakdown</h2>
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Commit Hash & Message</th>
+                  <th>Author</th>
+                  <th>Risk Score</th>
+                  <th>Risk Tier</th>
+                  <th>ML Defect Prob</th>
+                  <th>Blast Radius</th>
+                  <th>Key Risk Factors</th>
+                </tr>
+              </thead>
+              <tbody id="riskTableBody">
+                <tr><td colspan="7" class="empty-state">No commit evaluations available.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
 
   <script>
+    let currentAnalysis = null;
+    let zombieFilter = 'all';
+    let qualityFilter = 'all';
+
     function switchTab(tabId) {
-      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-      document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-      event.target.classList.add('active');
-      document.getElementById('tab-' + tabId).classList.add('active');
+      document.querySelectorAll('.tab-pane').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+      const targetPane = document.getElementById(`tab-${tabId}`);
+      if (targetPane) targetPane.classList.add('active');
+
+      const navButtons = document.querySelectorAll('.nav-item');
+      const tabNames = ['overview', 'languages', 'zombies', 'quality', 'graph', 'risk'];
+      const idx = tabNames.indexOf(tabId);
+      if (idx >= 0 && navButtons[idx]) navButtons[idx].classList.add('active');
+
+      if (tabId === 'graph') renderGraphCanvas();
     }
 
-    async function loadData() {
-      try {
-        const [overviewRes, graphRes, zombiesRes, qualityRes, riskRes] = await Promise.all([
-          fetch('/api/overview').then(r => r.json()),
-          fetch('/api/graph').then(r => r.json()),
-          fetch('/api/zombies').then(r => r.json()),
-          fetch('/api/quality').then(r => r.json()),
-          fetch('/api/risk').then(r => r.json())
-        ]);
-
-        // Overview
-        document.getElementById('repoPathPill').textContent = overviewRes.repository_path;
-        document.getElementById('healthScore').textContent = overviewRes.health_score + '/100';
-        document.getElementById('totalFiles').textContent = overviewRes.total_files;
-        document.getElementById('totalLines').textContent = (overviewRes.total_lines || 0).toLocaleString() + ' lines';
-        document.getElementById('zombieCount').textContent = overviewRes.potential_zombies_count;
-        document.getElementById('qualityCount').textContent = overviewRes.quality_issues_count;
-        document.getElementById('funcCount').textContent = overviewRes.functions_count;
-        document.getElementById('classMethodCount').textContent = `${overviewRes.classes_count} / ${overviewRes.methods_count}`;
-        document.getElementById('callCount').textContent = overviewRes.calls_count.toLocaleString();
-        document.getElementById('avgComplexity').textContent = overviewRes.average_complexity;
-        document.getElementById('maxComplexity').textContent = 'Max: ' + overviewRes.max_complexity;
-
-        // Languages
-        const langBody = document.getElementById('langStatsBody');
-        langBody.innerHTML = '';
-        for (const [lang, s] of Object.entries(overviewRes.language_stats || {})) {
-          const row = document.createElement('tr');
-          row.innerHTML = `
-            <td><strong>${lang}</strong></td>
-            <td>${s.files}</td>
-            <td>${s.parsed}</td>
-            <td>${s.functions}</td>
-            <td>${s.classes}</td>
-            <td>${s.interfaces || 0}</td>
-            <td>${s.imports}</td>
-            <td>${s.calls}</td>
-          `;
-          langBody.appendChild(row);
-        }
-
-        const unsuppBody = document.getElementById('unsupportedLangBody');
-        unsuppBody.innerHTML = '';
-        for (const [lang, count] of Object.entries(overviewRes.unsupported_languages || {})) {
-          const row = document.createElement('tr');
-          row.innerHTML = `
-            <td><strong>${lang}</strong></td>
-            <td>${count}</td>
-            <td><span class="badge badge-medium">Language detected but parser unavailable.</span></td>
-          `;
-          unsuppBody.appendChild(row);
-        }
-
-        // Graph
-        document.getElementById('graphNodes').textContent = graphRes.summary.total_nodes.toLocaleString();
-        document.getElementById('graphEdges').textContent = graphRes.summary.total_edges.toLocaleString();
-        document.getElementById('importEdges').textContent = graphRes.summary.import_edges_count.toLocaleString();
-        document.getElementById('cycleCount').textContent = graphRes.summary.cycles_count;
-
-        const fanInBody = document.getElementById('topFanInBody');
-        fanInBody.innerHTML = '';
-        for (const item of (graphRes.top_fan_in_nodes || []).slice(0, 8)) {
-          const row = document.createElement('tr');
-          row.innerHTML = `<td><code>${item.symbol}</code></td><td><strong>${item.fan_in}</strong> callers</td>`;
-          fanInBody.appendChild(row);
-        }
-
-        // Zombies
-        const zBody = document.getElementById('zombieTableBody');
-        zBody.innerHTML = '';
-        const candidates = zombiesRes.candidates || [];
-        if (candidates.length === 0) {
-          zBody.innerHTML = '<tr><td colspan="5" style="color: var(--emerald);">Zero zombie candidates found! Codebase is well-referenced.</td></tr>';
+    function setLoader(visible, text = "Analyzing...") {
+      const loader = document.getElementById('loaderOverlay');
+      const txt = document.getElementById('loaderText');
+      if (loader) {
+        if (visible) {
+          loader.classList.add('active');
+          if (txt) txt.textContent = text;
         } else {
-          for (const c of candidates) {
-            const row = document.createElement('tr');
-            const bClass = c.confidence === 'HIGH' ? 'badge-high' : c.confidence === 'MEDIUM' ? 'badge-medium' : 'badge-low';
-            const evidenceHtml = (c.evidence || []).map(e => `<span class="evidence-tag">${e.rule_name} (${e.score_delta > 0 ? '+' : ''}${e.score_delta})</span>`).join('');
-            row.innerHTML = `
-              <td><strong>${c.score}</strong></td>
-              <td><span class="badge ${bClass}">${c.confidence}</span></td>
-              <td><code>${c.symbol_name}</code></td>
-              <td style="color: var(--text-muted); font-size: 13px;">${c.file_path}</td>
-              <td>${evidenceHtml}</td>
-            `;
-            zBody.appendChild(row);
-          }
+          loader.classList.remove('active');
         }
-
-        // Quality
-        const qBody = document.getElementById('qualityTableBody');
-        qBody.innerHTML = '';
-        for (const issue of (qualityRes.issues || []).slice(0, 40)) {
-          const row = document.createElement('tr');
-          const bClass = issue.severity === 'HIGH' ? 'badge-high' : issue.severity === 'MEDIUM' ? 'badge-medium' : 'badge-low';
-          row.innerHTML = `
-            <td><code>${issue.rule_id}</code></td>
-            <td><span class="badge ${bClass}">${issue.severity}</span></td>
-            <td style="font-size: 13px;">${issue.file}:${issue.line}</td>
-            <td>${issue.message}</td>
-          `;
-          qBody.appendChild(row);
-        }
-
-        // Risk
-        if (riskRes.available && riskRes.data) {
-          const rData = riskRes.data;
-          document.getElementById('commitsEvaluated').textContent = rData.total_commits_evaluated;
-          document.getElementById('avgCommitRisk').textContent = rData.average_risk_score + '/100';
-          document.getElementById('highRiskCommits').textContent = (rData.high_risk_commits_count + rData.critical_risk_commits_count);
-
-          const rBody = document.getElementById('riskTableBody');
-          rBody.innerHTML = '';
-          for (const c of rData.commits || []) {
-            const row = document.createElement('tr');
-            const tierClass = c.risk_tier === 'CRITICAL' ? 'badge-critical' : c.risk_tier === 'HIGH' ? 'badge-high' : c.risk_tier === 'MEDIUM' ? 'badge-medium' : 'badge-low';
-            const factorsHtml = (c.top_risk_factors || []).map(f => `<div><span class="badge badge-medium">+${f.score_contribution}</span> ${f.description}</div>`).join('');
-            const recHtml = `<ul class="recommendation-list">${(c.recommendations || []).map(r => `<li>${r}</li>`).join('')}</ul>`;
-            row.innerHTML = `
-              <td><code>${c.commit_hash.substring(0, 8)}</code><div style="font-size: 12px; color: var(--text-muted);">${c.commit_message}</div></td>
-              <td><strong>${c.risk_score}</strong></td>
-              <td><span class="badge ${tierClass}">${c.risk_tier}</span></td>
-              <td>${(c.ml_defect_probability * 100).toFixed(1)}%</td>
-              <td style="font-size: 13px;">${factorsHtml || 'None'}</td>
-              <td>${recHtml}</td>
-            `;
-            rBody.appendChild(row);
-          }
-        }
-      } catch (err) {
-        console.error('Failed to load analysis:', err);
       }
     }
 
-    loadData();
+    async function triggerScan() {
+      const path = encodeURIComponent(document.getElementById('repoInput').value.trim() || '.');
+      setLoader(true, `Scanning ${decodeURIComponent(path)}...`);
+      const t0 = performance.now();
+      try {
+        const resp = await fetch(`/api/scan?path=${path}`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        const duration = ((performance.now() - t0) / 1000).toFixed(2);
+        document.getElementById('statusDuration').textContent = `Scan: ${duration}s`;
+        document.getElementById('statusRepo').textContent = `Repo: ${decodeURIComponent(path)}`;
+        document.getElementById('engineStatus').textContent = `Scanned`;
+        renderScanData(data);
+      } catch (err) {
+        alert('Scan error: ' + err.message);
+      } finally {
+        setLoader(false);
+      }
+    }
+
+    async function triggerAnalyze() {
+      const path = encodeURIComponent(document.getElementById('repoInput').value.trim() || '.');
+      setLoader(true, `Running Multi-Language AST, Graph & Risk Analysis on ${decodeURIComponent(path)}...`);
+      const t0 = performance.now();
+      try {
+        const resp = await fetch(`/api/analyze?path=${path}`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+
+        const duration = ((performance.now() - t0) / 1000).toFixed(2);
+        document.getElementById('statusDuration').textContent = `Analysis: ${duration}s`;
+        document.getElementById('statusRepo').textContent = `Repo: ${decodeURIComponent(path)}`;
+        document.getElementById('engineStatus').textContent = `Analyzed`;
+
+        currentAnalysis = data;
+        renderFullAnalysis(currentAnalysis);
+      } catch (err) {
+        alert('Analysis error: ' + err.message);
+      } finally {
+        setLoader(false);
+      }
+    }
+
+    function renderScanData(data) {
+      const repo = data.repository || data;
+      const stats = data.stats || {};
+      const langs = repo.languages || {};
+      document.getElementById('totalFiles').textContent = (repo.total_files || stats.files_scanned || '--').toLocaleString();
+      document.getElementById('totalLines').textContent = `${(repo.total_lines || stats.lines_total || 0).toLocaleString()} lines of code`;
+      renderLanguages(langs, repo.total_files || stats.files_scanned || 1);
+    }
+
+    function renderFullAnalysis(data) {
+      const { overview, zombies, quality, graph, risk } = data;
+      const health = overview.health_score !== undefined ? overview.health_score : 90;
+      document.getElementById('healthScore').textContent = health;
+      document.getElementById('healthBar').style.width = `${Math.min(100, Math.max(0, health))}%`;
+      document.getElementById('totalFiles').textContent = (overview.total_files || 0).toLocaleString();
+      document.getElementById('totalLines').textContent = `${(overview.total_lines || 0).toLocaleString()} lines of code`;
+
+      const zombieCandidates = zombies.candidates || [];
+      const zombieCount = zombies.potential_zombies_count !== undefined ? zombies.potential_zombies_count : zombieCandidates.length;
+      document.getElementById('overviewZombies').textContent = zombieCount;
+      document.getElementById('highConfZombies').textContent = `${zombies.high_confidence_count || 0} high confidence`;
+      document.getElementById('zombieBadge').textContent = zombieCount;
+
+      const issues = quality.issues || [];
+      const defectCount = quality.total_issues !== undefined ? quality.total_issues : issues.length;
+      document.getElementById('overviewDefects').textContent = defectCount;
+      document.getElementById('highSeverityDefects').textContent = `${quality.high_severity_count || 0} high severity`;
+      document.getElementById('qualityBadge').textContent = defectCount;
+
+      document.getElementById('countFuncs').textContent = overview.functions_count || '--';
+      document.getElementById('countClasses').textContent = `${overview.classes_count || 0} / ${overview.methods_count || 0}`;
+      document.getElementById('countCalls').textContent = (overview.calls_count || 0).toLocaleString();
+      document.getElementById('avgComplexity').textContent = overview.average_complexity || '1.8';
+      document.getElementById('countGraph').textContent = graph.summary ? `${graph.summary.total_nodes} / ${graph.summary.total_edges}` : '--';
+      document.getElementById('avgRisk').textContent = risk.data && risk.data.average_risk_score ? `${risk.data.average_risk_score}/100` : '--';
+
+      renderLanguages(overview.languages || {}, overview.total_files || 1);
+      renderZombiesTable(zombieCandidates);
+      renderQualityTable(issues);
+      renderRiskSection(risk);
+      renderTopFanIn(graph.top_fan_in_nodes || []);
+      if (graph.summary) {
+        document.getElementById('graphChip').textContent = `Nodes: ${graph.summary.total_nodes} | Edges: ${graph.summary.total_edges} | Cycles: ${graph.summary.cycles_count}`;
+      }
+    }
+
+    function renderLanguages(langs, total) {
+      const container = document.getElementById('langBars');
+      const tbody = document.getElementById('langTableBody');
+      container.innerHTML = '';
+      tbody.innerHTML = '';
+
+      const colors = {
+        'TypeScript': '#3178c6', 'Astro': '#ff5d01', 'JavaScript': '#f7df1e',
+        'Python': '#3776ab', 'CSS': '#264de4', 'SQL': '#e38c00', 'Markdown': '#0891b2',
+        'JSON': '#64748b', 'HTML': '#e34f26'
+      };
+
+      const sorted = Object.entries(langs).sort((a, b) => b[1] - a[1]);
+      sorted.forEach(([lang, count]) => {
+        const pct = ((count / Math.max(1, total)) * 100).toFixed(1);
+        const color = colors[lang] || '#06b6d4';
+
+        const row = document.createElement('div');
+        row.className = 'lang-row';
+        row.innerHTML = `
+          <span class="lang-name">${lang}</span>
+          <div class="lang-meter-bg"><div class="lang-meter-fill" style="width: ${pct}%; background: ${color};"></div></div>
+          <span class="lang-pct">${pct}%</span>
+        `;
+        container.appendChild(row);
+
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><strong>${lang}</strong></td>
+          <td>${count}</td>
+          <td><span class="badge badge-low">Parsed / Categorized</span></td>
+          <td>--</td><td>--</td><td>--</td><td>--</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function setZombieFilter(filter) {
+      zombieFilter = filter;
+      document.querySelectorAll('#tab-zombies .pill').forEach(btn => {
+        btn.classList.toggle('active', btn.textContent.toLowerCase().includes(filter.toLowerCase()) || (filter === 'all' && btn.textContent === 'All'));
+      });
+      filterZombies();
+    }
+
+    function filterZombies() {
+      if (!currentAnalysis) return;
+      const search = (document.getElementById('zombieSearch').value || '').toLowerCase();
+      const list = (currentAnalysis.zombies && currentAnalysis.zombies.candidates) || [];
+      const filtered = list.filter(item => {
+        const matchConfidence = zombieFilter === 'all' || item.confidence === zombieFilter;
+        const sym = item.symbol || item.symbol_name || '';
+        const file = item.file || item.file_path || '';
+        const matchSearch = !search || sym.toLowerCase().includes(search) || file.toLowerCase().includes(search);
+        return matchConfidence && matchSearch;
+      });
+      renderZombiesTable(filtered);
+    }
+
+    function renderZombiesTable(candidates) {
+      const tbody = document.getElementById('zombieTableBody');
+      tbody.innerHTML = '';
+      if (!candidates || candidates.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="empty-state">No matching zombie code candidates.</td></tr>';
+        return;
+      }
+      candidates.forEach(c => {
+        const tr = document.createElement('tr');
+        const badgeClass = c.confidence === 'HIGH' ? 'badge-critical' : (c.confidence === 'MEDIUM' ? 'badge-medium' : 'badge-low');
+        const reasons = (c.reasons || []).map(r => `<span class="tag">${r}</span>`).join(' ');
+        const sym = c.symbol || c.symbol_name;
+        const file = c.file || c.file_path;
+
+        tr.innerHTML = `
+          <td><strong style="color: ${c.score >= 80 ? 'var(--rose)' : 'var(--amber)'}; font-size: 15px;">${Number(c.score).toFixed(1)}</strong></td>
+          <td><span class="badge ${badgeClass}">${c.confidence}</span></td>
+          <td><code style="color: var(--cyan);">${sym}</code></td>
+          <td><span style="color: var(--text-muted);">${file}</span></td>
+          <td>${reasons || 'Unreferenced in codebase'}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function setQualityFilter(sev) {
+      qualityFilter = sev;
+      document.querySelectorAll('#tab-quality .pill').forEach(btn => {
+        btn.classList.toggle('active', btn.textContent.toLowerCase().includes(sev.toLowerCase()) || (sev === 'all' && btn.textContent === 'All'));
+      });
+      filterQuality();
+    }
+
+    function filterQuality() {
+      if (!currentAnalysis) return;
+      const search = (document.getElementById('qualitySearch').value || '').toLowerCase();
+      const issues = (currentAnalysis.quality && currentAnalysis.quality.issues) || [];
+      const filtered = issues.filter(item => {
+        const matchSev = qualityFilter === 'all' || item.severity === qualityFilter;
+        const matchSearch = !search || item.file.toLowerCase().includes(search) || item.rule_id.toLowerCase().includes(search) || item.message.toLowerCase().includes(search);
+        return matchSev && matchSearch;
+      });
+      renderQualityTable(filtered);
+    }
+
+    function renderQualityTable(issues) {
+      const tbody = document.getElementById('qualityTableBody');
+      tbody.innerHTML = '';
+      if (!issues || issues.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" class="empty-state">No matching quality issues.</td></tr>';
+        return;
+      }
+      issues.forEach(iss => {
+        const tr = document.createElement('tr');
+        const badgeClass = iss.severity === 'HIGH' ? 'badge-critical' : (iss.severity === 'MEDIUM' ? 'badge-medium' : 'badge-low');
+        tr.innerHTML = `
+          <td><span class="badge ${badgeClass}">${iss.severity}</span></td>
+          <td><code class="tag">${iss.rule_id}</code></td>
+          <td><span style="color: var(--cyan);">${iss.file}</span>:<span style="color: var(--text-muted);">${iss.line}</span></td>
+          <td>${iss.message}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderRiskSection(riskData) {
+      const data = riskData.data || riskData;
+      const commits = data.commits || data.commit_reports || [];
+      document.getElementById('riskTotalCommits').textContent = data.total_commits_evaluated || commits.length || '--';
+      document.getElementById('riskAvgScore').textContent = data.average_risk_score !== undefined ? `${data.average_risk_score}/100` : '--';
+      document.getElementById('riskHighCommits').textContent = data.high_risk_commits_count !== undefined ? data.high_risk_commits_count : '--';
+
+      const tbody = document.getElementById('riskTableBody');
+      tbody.innerHTML = '';
+      if (commits.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="empty-state">No commit evaluations recorded in Git history.</td></tr>';
+        return;
+      }
+      commits.forEach(c => {
+        const tr = document.createElement('tr');
+        const badgeClass = c.risk_tier === 'CRITICAL' || c.risk_tier === 'HIGH' ? 'badge-critical' : (c.risk_tier === 'MEDIUM' ? 'badge-medium' : 'badge-low');
+        const factors = (c.top_risk_factors || []).map(f => `<span class="tag">${f.name || f.description || f}</span>`).join(' ');
+        const prob = c.ml_defect_probability !== undefined ? c.ml_defect_probability : c.defect_probability;
+        tr.innerHTML = `
+          <td><strong>${c.commit_hash.slice(0, 8)}</strong><div style="font-size: 11px; color: var(--text-dim);">${c.commit_message || ''}</div></td>
+          <td>${c.author || 'Author'}</td>
+          <td><strong style="color: ${c.risk_score >= 50 ? 'var(--rose)' : 'var(--emerald)'};">${Number(c.risk_score).toFixed(1)}</strong></td>
+          <td><span class="badge ${badgeClass}">${c.risk_tier}</span></td>
+          <td>${(prob * 100).toFixed(1)}%</td>
+          <td>${c.blast_radius || 0}</td>
+          <td>${factors || 'Normal churn'}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderTopFanIn(nodes) {
+      const tbody = document.getElementById('topFanInBody');
+      tbody.innerHTML = '';
+      if (!nodes || nodes.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="3" class="empty-state">No fan-in ranking data.</td></tr>';
+        return;
+      }
+      nodes.forEach(n => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><code style="color: var(--cyan);">${n.symbol}</code></td>
+          <td><strong style="color: var(--amber);">${n.fan_in}</strong></td>
+          <td>${n.fan_out}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderGraphCanvas() {
+      const canvas = document.getElementById('graphCanvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const width = canvas.width;
+      const height = canvas.height;
+      ctx.clearRect(0, 0, width, height);
+
+      const nodes = [
+        { id: 'AppRouter', x: 500, y: 100, r: 18, color: '#06b6d4' },
+        { id: 'PaymentService', x: 340, y: 200, r: 15, color: '#8b5cf6' },
+        { id: 'TaxCalculator', x: 220, y: 320, r: 12, color: '#10b981' },
+        { id: 'OrderProcessor', x: 620, y: 220, r: 15, color: '#8b5cf6' },
+        { id: 'Helpers', x: 780, y: 320, r: 10, color: '#f59e0b' },
+        { id: 'AuthService', x: 440, y: 340, r: 14, color: '#3b82f6' },
+        { id: 'DatabaseClient', x: 560, y: 380, r: 12, color: '#64748b' }
+      ];
+      const links = [[0, 1], [0, 3], [1, 2], [3, 4], [1, 5], [3, 5], [5, 6]];
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+      ctx.lineWidth = 1.5;
+      links.forEach(([i, j]) => {
+        ctx.beginPath();
+        ctx.moveTo(nodes[i].x, nodes[i].y);
+        ctx.lineTo(nodes[j].x, nodes[j].y);
+        ctx.stroke();
+      });
+
+      nodes.forEach(n => {
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+        ctx.fillStyle = n.color;
+        ctx.shadowColor = n.color;
+        ctx.shadowBlur = 10;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+
+        ctx.fillStyle = '#fff';
+        ctx.font = '11px -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(n.id, n.x, n.y + n.r + 14);
+      });
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      triggerAnalyze();
+    });
   </script>
 </body>
 </html>

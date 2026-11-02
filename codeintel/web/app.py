@@ -1,6 +1,7 @@
 from pathlib import Path
 from typing import Any, Dict, Optional
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 import uvicorn
 
@@ -16,7 +17,7 @@ from codeintel.scanner.scanner import RepositoryScanner
 from codeintel.zombie.detector import ZombieDetector
 
 
-def create_app(repo_path: str) -> FastAPI:
+def create_app(repo_path: str = ".") -> FastAPI:
     """Create and configure the CodeIntel FastAPI application for a repository."""
     app = FastAPI(
         title="CodeIntel Intelligence Portal",
@@ -24,19 +25,29 @@ def create_app(repo_path: str) -> FastAPI:
         version="0.1.0"
     )
 
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
     root = Path(repo_path).resolve()
     _cache: Dict[str, Any] = {}
 
-    def get_analysis_data() -> Dict[str, Any]:
-        """Lazy load and cache repository analysis."""
-        if "data" in _cache:
-            return _cache["data"]
+    def get_analysis_data(target_path: Optional[str] = None) -> Dict[str, Any]:
+        """Lazy load and cache repository analysis for given path."""
+        target = Path(target_path).resolve() if target_path else root
+        cache_key = str(target)
+        if cache_key in _cache:
+            return _cache[cache_key]
 
         scanner = RepositoryScanner()
-        scan_res = scanner.scan(root)
+        scan_res = scanner.scan(target)
 
         analyzer = CodeAnalyzer()
-        code_index = analyzer.analyze_repository(root, scan_res)
+        code_index = analyzer.analyze_repository(target, scan_res)
 
         dep_graph = DependencyGraph()
         dep_graph.build_from_index(code_index)
@@ -47,9 +58,9 @@ def create_app(repo_path: str) -> FastAPI:
         zombie_report = zombie_detector.analyze(code_index, graph_analyzer, file_mtimes)
 
         quality_analyzer = QualityAnalyzer()
-        quality_report = quality_analyzer.analyze(code_index, root)
+        quality_report = quality_analyzer.analyze(code_index, target)
 
-        git_repo = GitRepository(root)
+        git_repo = GitRepository(target)
         git_state = git_repo.get_repository_state(limit_history=15) if git_repo.is_git else None
 
         # Risk Analysis
@@ -68,7 +79,7 @@ def create_app(repo_path: str) -> FastAPI:
             )
 
         data = {
-            "root": str(root),
+            "root": str(target),
             "scan": scan_res,
             "index": code_index,
             "graph": dep_graph,
@@ -78,7 +89,7 @@ def create_app(repo_path: str) -> FastAPI:
             "git": git_state,
             "risk": risk_summary
         }
-        _cache["data"] = data
+        _cache[cache_key] = data
         return data
 
     @app.get("/", response_class=HTMLResponse)
@@ -88,9 +99,80 @@ def create_app(repo_path: str) -> FastAPI:
             return HTMLResponse("<h1>CodeIntel Web Portal</h1><p>UI assets not found.</p>", status_code=404)
         return HTMLResponse(html_file.read_text(encoding="utf-8"))
 
+    @app.get("/api/scan")
+    def get_scan(path: Optional[str] = None):
+        target = Path(path).resolve() if path else root
+        scanner = RepositoryScanner()
+        res = scanner.scan(target)
+        return res.model_dump()
+
+    @app.get("/api/analyze")
+    def get_full_analysis(path: Optional[str] = None):
+        d = get_analysis_data(path)
+        scan_res = d["scan"]
+        index = d["index"]
+        quality_rep = d["quality"]
+        zombies_rep = d["zombies"]
+        risk_sum = d["risk"]
+
+        total_issues = quality_rep.total_issues
+        high_issues = quality_rep.high_severity_count
+        zombie_count = zombies_rep.potential_zombies_count
+        files_count = max(1, len(index.files))
+
+        penalty = (high_issues * 3.0 + (total_issues - high_issues) * 0.5 + zombie_count * 1.5) / files_count
+        health_score = max(10.0, min(100.0, round(100.0 - penalty, 1)))
+
+        overview = {
+            "repository_path": d["root"],
+            "total_files": len(scan_res.files),
+            "total_lines": scan_res.repository.total_lines,
+            "languages": scan_res.repository.languages,
+            "parsed_files": len(index.files),
+            "health_score": health_score,
+            "classes_count": len(index.classes),
+            "functions_count": len(index.functions),
+            "methods_count": len(index.methods),
+            "interfaces_count": len(index.interfaces),
+            "imports_count": len(index.imports),
+            "resolved_imports": index.resolved_imports_count,
+            "unresolved_imports": index.unresolved_imports_count,
+            "calls_count": len(index.calls),
+            "potential_zombies_count": zombies_rep.potential_zombies_count,
+            "quality_issues_count": total_issues,
+            "average_complexity": quality_rep.average_complexity,
+            "max_complexity": quality_rep.max_complexity,
+            "average_risk_score": risk_sum.average_risk_score if risk_sum else None,
+            "language_stats": index.language_stats,
+            "unsupported_languages": index.unsupported_languages
+        }
+
+        graph_summary = d["graph"].get_summary().model_dump()
+        analyzer: GraphAnalyzer = d["graph_analyzer"]
+        call_nodes = list(analyzer.call_subgraph.nodes)
+        sorted_nodes = sorted(call_nodes, key=lambda n: analyzer.get_fan_in(n), reverse=True)[:10]
+        top_fan_in = [
+            {"symbol": sym, "fan_in": analyzer.get_fan_in(sym), "fan_out": analyzer.get_fan_out(sym)}
+            for sym in sorted_nodes
+        ]
+
+        return {
+            "overview": overview,
+            "zombies": zombies_rep.model_dump(),
+            "quality": quality_rep.model_dump(),
+            "graph": {
+                "summary": graph_summary,
+                "top_fan_in_nodes": top_fan_in
+            },
+            "risk": {
+                "available": bool(risk_sum),
+                "data": risk_sum.model_dump() if risk_sum else None
+            }
+        }
+
     @app.get("/api/overview")
-    def get_overview():
-        d = get_analysis_data()
+    def get_overview(path: Optional[str] = None):
+        d = get_analysis_data(path)
         scan_res = d["scan"]
         index = d["index"]
         quality_rep = d["quality"]
@@ -131,20 +213,20 @@ def create_app(repo_path: str) -> FastAPI:
         }
 
     @app.get("/api/zombies")
-    def get_zombies():
-        d = get_analysis_data()
+    def get_zombies(path: Optional[str] = None):
+        d = get_analysis_data(path)
         rep = d["zombies"]
         return rep.model_dump()
 
     @app.get("/api/quality")
-    def get_quality():
-        d = get_analysis_data()
+    def get_quality(path: Optional[str] = None):
+        d = get_analysis_data(path)
         rep = d["quality"]
         return rep.model_dump()
 
     @app.get("/api/graph")
-    def get_graph():
-        d = get_analysis_data()
+    def get_graph(path: Optional[str] = None):
+        d = get_analysis_data(path)
         summary = d["graph"].get_summary()
         analyzer: GraphAnalyzer = d["graph_analyzer"]
         call_nodes = list(analyzer.call_subgraph.nodes)
@@ -159,15 +241,15 @@ def create_app(repo_path: str) -> FastAPI:
         }
 
     @app.get("/api/risk")
-    def get_risk():
-        d = get_analysis_data()
+    def get_risk(path: Optional[str] = None):
+        d = get_analysis_data(path)
         if not d["risk"]:
             return {"available": False, "message": "Git repository required for commit risk prediction."}
         return {"available": True, "data": d["risk"].model_dump()}
 
     @app.get("/api/commits")
-    def get_commits():
-        d = get_analysis_data()
+    def get_commits(path: Optional[str] = None):
+        d = get_analysis_data(path)
         if not d["git"]:
             return {"is_git": False, "commits": []}
         return {
