@@ -5,12 +5,19 @@ import pytest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from codeintel.desktop.webview_app import DesktopBridgeApi, find_free_port
+from codeintel.desktop.webview_app import DesktopBridgeApi, find_free_port, ask_native_folder_dialog
 
 
 def test_find_free_port():
     port = find_free_port(9800)
     assert 9800 <= port < 9850
+
+
+def test_ask_native_folder_dialog_mock():
+    mock_window = MagicMock()
+    mock_window.create_file_dialog.return_value = ["C:\\CODEINTEL"]
+    res = ask_native_folder_dialog(".", window=mock_window)
+    assert res == str(Path("C:\\CODEINTEL").resolve())
 
 
 def test_desktop_bridge_api():

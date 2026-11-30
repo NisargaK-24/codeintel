@@ -261,13 +261,8 @@ def create_app(repo_path: str = ".") -> FastAPI:
     @app.get("/api/browse_folder")
     def browse_folder():
         try:
-            import tkinter as tk
-            from tkinter import filedialog
-            root = tk.Tk()
-            root.withdraw()
-            root.attributes("-topmost", True)
-            folder = filedialog.askdirectory(title="Select Codebase Directory")
-            root.destroy()
+            from codeintel.desktop.webview_app import ask_native_folder_dialog
+            folder = ask_native_folder_dialog(str(root))
             return {"path": folder if folder else ""}
         except Exception as e:
             return {"path": "", "error": str(e)}

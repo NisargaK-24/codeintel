@@ -25,6 +25,83 @@ def find_free_port(start_port: int = 8765) -> int:
     return start_port
 
 
+def ask_native_folder_dialog(initial_dir: str = "", window=None) -> str:
+    """
+    Open native Windows directory selection dialog.
+    1. If pywebview window is present, use window.create_file_dialog (modal, foreground).
+    2. Fallback to PowerShell FolderBrowserDialog (topmost, thread-safe, no COM conflict).
+    3. Fallback to Tkinter with topmost window.
+    """
+    target = str(Path(initial_dir).resolve()) if initial_dir and Path(initial_dir).exists() else str(Path(".").resolve())
+
+    # 1. Try pywebview native window file dialog (attached directly to WebView2 HWND)
+    if window is not None:
+        try:
+            import webview
+            res = window.create_file_dialog(
+                dialog_type=webview.FileDialog.FOLDER,
+                directory=target
+            )
+            if res and len(res) > 0:
+                selected = str(Path(res[0]).resolve())
+                if Path(selected).is_dir():
+                    return selected
+            return ""
+        except Exception as e:
+            print(f"[Dialog] window.create_file_dialog error: {e}", file=sys.stderr)
+
+    # 2. Try Windows PowerShell / WinForms (TopMost, completely thread-safe)
+    if sys.platform == "win32":
+        import subprocess
+        safe_dir = target.replace("'", "''")
+        ps_cmd = f"""
+        [System.Reflection.Assembly]::LoadWithPartialName("System.windows.forms") | Out-Null
+        $f = New-Object System.Windows.Forms.FolderBrowserDialog
+        $f.Description = "Select Codebase Directory to Analyze"
+        $f.ShowNewFolderButton = $false
+        if (Test-Path '{safe_dir}') {{ $f.SelectedPath = '{safe_dir}' }}
+        $top = New-Object System.Windows.Forms.Form
+        $top.TopMost = $true
+        $top.Opacity = 0.0
+        $top.Show()
+        $top.BringToFront()
+        $res = $f.ShowDialog($top)
+        $top.Dispose()
+        if ($res -eq [System.Windows.Forms.DialogResult]::OK) {{
+            Write-Output $f.SelectedPath
+        }}
+        """
+        try:
+            proc = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
+                capture_output=True,
+                text=True,
+                timeout=120
+            )
+            out = proc.stdout.strip()
+            if out and Path(out).is_dir():
+                return str(Path(out).resolve())
+        except Exception as e:
+            print(f"[Dialog] PowerShell dialog error: {e}", file=sys.stderr)
+
+    # 3. Fallback to Tkinter filedialog
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        root.focus_force()
+        folder = filedialog.askdirectory(initialdir=target, title="Select Codebase Directory")
+        root.destroy()
+        if folder and Path(folder).is_dir():
+            return str(Path(folder).resolve())
+    except Exception as e:
+        print(f"[Dialog] Tkinter dialog error: {e}", file=sys.stderr)
+
+    return ""
+
+
 class DesktopBridgeApi:
     """Python methods callable directly from JavaScript in the desktop window."""
 
@@ -37,22 +114,10 @@ class DesktopBridgeApi:
 
     def select_folder(self) -> str:
         """Open native Windows directory selection dialog."""
-        try:
-            import tkinter as tk
-            from tkinter import filedialog
-            root = tk.Tk()
-            root.withdraw()
-            root.attributes("-topmost", True)
-            folder = filedialog.askdirectory(
-                initialdir=self.target_path,
-                title="Select Codebase Folder to Analyze"
-            )
-            root.destroy()
-            if folder:
-                self.target_path = str(Path(folder).resolve())
-                return self.target_path
-        except Exception as e:
-            print(f"[DesktopBridge] Folder select error: {e}", file=sys.stderr)
+        selected = ask_native_folder_dialog(self.target_path, self._window)
+        if selected:
+            self.target_path = selected
+            return self.target_path
         return ""
 
     def open_in_vscode(self, file_path: str, line: int = 1) -> bool:

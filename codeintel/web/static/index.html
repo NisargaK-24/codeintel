@@ -458,9 +458,9 @@
         <svg class="folder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
         </svg>
-        <input type="text" id="repoInput" placeholder="Enter or browse project directory..." value=".">
+        <input type="text" id="repoInput" placeholder="Enter or browse project directory..." value="." onkeydown="if(event.key==='Enter') triggerAnalyze()">
       </div>
-      <button class="btn btn-secondary" onclick="browseFolder()" title="Select local directory via Windows dialog">
+      <button id="browseBtn" class="btn btn-secondary" onclick="browseFolder()" title="Select local directory via Windows dialog">
         📁 Browse
       </button>
       <button class="btn btn-primary" onclick="triggerAnalyze()" title="Run full 8-stage static code analysis">
@@ -951,23 +951,54 @@
     let activeDrawerTarget = null;
 
     async function browseFolder() {
+      const btn = document.getElementById('browseBtn') || document.querySelector('button[onclick="browseFolder()"]');
+      const oldHtml = btn ? btn.innerHTML : '📁 Browse';
+      if (btn) btn.innerHTML = '⏳ Browsing...';
+
       try {
-        if (window.pywebview && window.pywebview.api) {
-          const selected = await window.pywebview.api.select_folder();
-          if (selected) {
-            document.getElementById('repoInput').value = selected;
-            triggerAnalyze();
-            return;
+        let selected = '';
+
+        // 1. Try pywebview bridge if running in desktop app
+        if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.select_folder === 'function') {
+          try {
+            selected = await window.pywebview.api.select_folder();
+          } catch (e) {
+            console.warn('pywebview.api.select_folder error:', e);
           }
         }
-        const resp = await fetch('/api/browse_folder');
-        const data = await resp.json();
-        if (data && data.path) {
-          document.getElementById('repoInput').value = data.path;
+
+        // 2. Fallback to backend API /api/browse_folder
+        if (!selected) {
+          try {
+            const resp = await fetch('/api/browse_folder');
+            if (resp.ok) {
+              const data = await resp.json();
+              if (data && data.path) {
+                selected = data.path;
+              }
+            }
+          } catch (e) {
+            console.warn('/api/browse_folder error:', e);
+          }
+        }
+
+        // 3. If a folder was selected, update input and trigger analyze
+        if (selected) {
+          document.getElementById('repoInput').value = selected;
+          triggerAnalyze();
+          return;
+        }
+
+        // 4. Fallback prompt if dialog returned empty or cancelled
+        const manual = prompt('Enter or paste folder path to analyze:', document.getElementById('repoInput').value.trim() || 'C:\\carcblog-main');
+        if (manual && manual.trim()) {
+          document.getElementById('repoInput').value = manual.trim();
           triggerAnalyze();
         }
       } catch (err) {
         console.error('Browse error:', err);
+      } finally {
+        if (btn) btn.innerHTML = oldHtml;
       }
     }
 
