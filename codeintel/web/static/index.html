@@ -372,6 +372,74 @@
     .lang-meter-bg { flex: 1; height: 8px; background: rgba(255, 255, 255, 0.06); border-radius: 4px; overflow: hidden; }
     .lang-meter-fill { height: 100%; border-radius: 4px; }
     .lang-pct { width: 50px; text-align: right; color: var(--text-muted); font-size: 12px; font-family: var(--font-mono); }
+
+    /* SLIDE-OVER INSPECTOR DRAWER */
+    .inspector-drawer {
+      position: fixed;
+      top: 64px;
+      right: -520px;
+      width: 500px;
+      height: calc(100vh - 64px);
+      background: #0f172a;
+      border-left: 1px solid var(--card-border);
+      box-shadow: -10px 0 30px rgba(0, 0, 0, 0.7);
+      transition: right 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+    }
+    .inspector-drawer.open { right: 0; }
+    .drawer-header {
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--card-border);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      background: #1e293b;
+    }
+    .drawer-close {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-size: 18px;
+      cursor: pointer;
+      padding: 4px 8px;
+      border-radius: 4px;
+    }
+    .drawer-close:hover { color: #fff; background: rgba(255, 255, 255, 0.1); }
+    .drawer-content {
+      padding: 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .drawer-section label {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--cyan);
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+    }
+    .recommendation-box {
+      background: rgba(16, 185, 129, 0.08);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      color: #34d399;
+      font-size: 12.5px;
+      line-height: 1.5;
+    }
+    .evidence-chip {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--card-border);
+      padding: 6px 10px;
+      border-radius: 4px;
+      font-size: 12px;
+      color: #e2e8f0;
+    }
+    tr.clickable-row { cursor: pointer; transition: background 0.15s ease; }
+    tr.clickable-row:hover { background: rgba(56, 189, 248, 0.08) !important; }
   </style>
 </head>
 <body>
@@ -385,24 +453,24 @@
       </div>
     </div>
 
-    <div class="repo-bar">
+    <div class="repo-bar" style="width: 760px;">
       <div class="input-wrapper">
         <svg class="folder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
         </svg>
-        <input type="text" id="repoInput" placeholder="Enter repository path..." value=".">
+        <input type="text" id="repoInput" placeholder="Enter or browse project directory..." value=".">
       </div>
-      <button class="btn btn-secondary" onclick="triggerScan()">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-        </svg>
-        Scan
+      <button class="btn btn-secondary" onclick="browseFolder()" title="Select local directory via Windows dialog">
+        📁 Browse
       </button>
-      <button class="btn btn-primary" onclick="triggerAnalyze()">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-        </svg>
-        Full Analysis
+      <button class="btn btn-primary" onclick="triggerAnalyze()" title="Run full 8-stage static code analysis">
+        🚀 Analyze
+      </button>
+      <button class="btn btn-secondary" onclick="exportReport()" title="Export standalone interactive HTML report">
+        📑 Export
+      </button>
+      <button class="btn btn-secondary" onclick="openVSCode()" title="Open project in Visual Studio Code">
+        💻 VS Code
       </button>
     </div>
   </header>
@@ -636,6 +704,45 @@
     </main>
   </div>
 
+  <!-- DETAIL INSPECTOR DRAWER -->
+  <div id="inspectorDrawer" class="inspector-drawer">
+    <div class="drawer-header">
+      <div>
+        <span id="drawerBadge" class="badge badge-low">ZOMBIE</span>
+        <h3 id="drawerTitle" style="margin-top: 6px; font-size: 15px; color: #fff;">Finding Title</h3>
+      </div>
+      <button class="drawer-close" onclick="closeInspector()" title="Close Inspector">✕</button>
+    </div>
+    <div class="drawer-content">
+      <div class="drawer-section">
+        <label>Exact Location</label>
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-top: 4px;">
+          <code id="drawerLocation" style="color: var(--cyan); font-family: var(--font-mono); font-size: 12px;">file.py:42</code>
+          <div style="display: flex; gap: 6px;">
+            <button id="drawerBtnCopy" class="btn btn-secondary" style="padding: 4px 10px; font-size: 11px;" onclick="copyDrawerDetails()">📋 Copy</button>
+            <button id="drawerBtnVSCode" class="btn btn-secondary" style="padding: 4px 10px; font-size: 11px;" onclick="openDrawerInVSCode()">💻 Open in VS Code</button>
+          </div>
+        </div>
+      </div>
+      <div class="drawer-section">
+        <label>What Was Detected</label>
+        <p id="drawerWhat" style="color: var(--text-main); font-size: 13px; margin-top: 4px; line-height: 1.5;"></p>
+      </div>
+      <div class="drawer-section">
+        <label>Why Flagged & Evidence Factors</label>
+        <div id="drawerEvidence" style="margin-top: 4px; display: flex; flex-direction: column; gap: 4px;"></div>
+      </div>
+      <div class="drawer-section">
+        <label>Architectural Implication</label>
+        <p id="drawerMeaning" style="color: var(--text-muted); font-size: 12.5px; margin-top: 4px; line-height: 1.5;"></p>
+      </div>
+      <div class="drawer-section">
+        <label>Recommended Refactoring Guidance</label>
+        <div class="recommendation-box" id="drawerGuidance"></div>
+      </div>
+    </div>
+  </div>
+
   <script>
     let currentAnalysis = null;
     let zombieFilter = 'all';
@@ -816,6 +923,170 @@
       renderZombiesTable(filtered);
     }
 
+    let qualityFilter = 'all';
+
+    function setQualityFilter(filter) {
+      qualityFilter = filter;
+      document.querySelectorAll('#tab-quality .pill').forEach(btn => {
+        btn.classList.toggle('active', btn.textContent.toLowerCase().includes(filter.toLowerCase()) || (filter === 'all' && btn.textContent === 'All'));
+      });
+      filterQuality();
+    }
+
+    function filterQuality() {
+      if (!currentAnalysis || !currentAnalysis.quality) return;
+      const search = (document.getElementById('qualitySearch').value || '').toLowerCase();
+      const list = (currentAnalysis.quality && currentAnalysis.quality.issues) || [];
+      const filtered = list.filter(item => {
+        const matchSeverity = qualityFilter === 'all' || item.severity === qualityFilter;
+        const rule = item.rule_id || '';
+        const file = item.file || '';
+        const msg = item.message || '';
+        const matchSearch = !search || rule.toLowerCase().includes(search) || file.toLowerCase().includes(search) || msg.toLowerCase().includes(search);
+        return matchSeverity && matchSearch;
+      });
+      renderQualityTable(filtered);
+    }
+
+    let activeDrawerTarget = null;
+
+    async function browseFolder() {
+      try {
+        if (window.pywebview && window.pywebview.api) {
+          const selected = await window.pywebview.api.select_folder();
+          if (selected) {
+            document.getElementById('repoInput').value = selected;
+            triggerAnalyze();
+            return;
+          }
+        }
+        const resp = await fetch('/api/browse_folder');
+        const data = await resp.json();
+        if (data && data.path) {
+          document.getElementById('repoInput').value = data.path;
+          triggerAnalyze();
+        }
+      } catch (err) {
+        console.error('Browse error:', err);
+      }
+    }
+
+    async function exportReport() {
+      const path = encodeURIComponent(document.getElementById('repoInput').value.trim() || '.');
+      setLoader(true, 'Generating standalone interactive HTML report...');
+      try {
+        const resp = await fetch(`/api/export_report?path=${path}`);
+        const data = await resp.json();
+        alert(`Report exported successfully to:\n${data.path}`);
+      } catch (err) {
+        alert('Export error: ' + err.message);
+      } finally {
+        setLoader(false);
+      }
+    }
+
+    function openVSCode(file = '', line = 1) {
+      const current = file || document.getElementById('repoInput').value.trim() || '.';
+      window.open(`vscode://file/${encodeURI(current)}:${line}`, '_blank');
+    }
+
+    function openDrawerInVSCode() {
+      if (!activeDrawerTarget) return;
+      openVSCode(activeDrawerTarget.file, activeDrawerTarget.line || 1);
+    }
+
+    function copyDrawerDetails() {
+      const title = document.getElementById('drawerTitle').textContent;
+      const loc = document.getElementById('drawerLocation').textContent;
+      const what = document.getElementById('drawerWhat').textContent;
+      const meaning = document.getElementById('drawerMeaning').textContent;
+      const guidance = document.getElementById('drawerGuidance').textContent;
+      const text = `${title}\nLocation: ${loc}\n\n${what}\n\nImpact:\n${meaning}\n\n${guidance}`;
+      navigator.clipboard.writeText(text).then(() => {
+        const btn = document.getElementById('drawerBtnCopy');
+        if (btn) {
+          const old = btn.textContent;
+          btn.textContent = '✓ Copied!';
+          setTimeout(() => { btn.textContent = old; }, 1800);
+        }
+      });
+    }
+
+    function closeInspector() {
+      document.getElementById('inspectorDrawer').classList.remove('open');
+      activeDrawerTarget = null;
+    }
+
+    function inspectZombie(c) {
+      if (!c) return;
+      activeDrawerTarget = { file: c.file || c.file_path, line: c.line_number || 1 };
+      document.getElementById('drawerBadge').textContent = `${c.confidence} CONFIDENCE (${Number(c.score).toFixed(0)} PTS)`;
+      document.getElementById('drawerBadge').className = `badge ${c.confidence === 'HIGH' ? 'badge-critical' : c.confidence === 'MEDIUM' ? 'badge-medium' : 'badge-low'}`;
+      document.getElementById('drawerTitle').textContent = `Zombie Code: ${c.symbol}`;
+      document.getElementById('drawerLocation').textContent = `${c.file || c.file_path}:${c.line_number || 1}`;
+      document.getElementById('drawerWhat').textContent = `Function or method '${c.symbol}' was identified as potentially dead / unused code. No active incoming calls or identifier references were detected across the repository.`;
+
+      const evContainer = document.getElementById('drawerEvidence');
+      evContainer.innerHTML = '';
+      (c.reasons || ['Zero internal callers detected in call graph', 'No external import references found']).forEach(r => {
+        const div = document.createElement('div');
+        div.className = 'evidence-chip';
+        div.textContent = `• ${r}`;
+        evContainer.appendChild(div);
+      });
+
+      document.getElementById('drawerMeaning').textContent = `Unreferenced code inflates repository cognitive load, slows down onboarding, and increases maintenance costs. However, dynamic lookups or framework routing may invoke it.`;
+      document.getElementById('drawerGuidance').innerHTML = `<strong>Guidance:</strong> Suspected zombie code is NOT automatically safe to delete. Verify whether '${c.symbol}' is dispatched dynamically before removing.`;
+
+      document.getElementById('inspectorDrawer').classList.add('open');
+    }
+
+    function inspectQuality(iss) {
+      if (!iss) return;
+      activeDrawerTarget = { file: iss.file, line: iss.line || 1 };
+      document.getElementById('drawerBadge').textContent = `${iss.severity} SEVERITY (${iss.rule_id})`;
+      document.getElementById('drawerBadge').className = `badge ${iss.severity === 'HIGH' ? 'badge-critical' : iss.severity === 'MEDIUM' ? 'badge-medium' : 'badge-low'}`;
+      document.getElementById('drawerTitle').textContent = `Quality Defect: ${iss.rule_id}`;
+      document.getElementById('drawerLocation').textContent = `${iss.file}:${iss.line || 1}`;
+      document.getElementById('drawerWhat').textContent = iss.message;
+
+      const evContainer = document.getElementById('drawerEvidence');
+      evContainer.innerHTML = `<div class="evidence-chip">Rule: ${iss.rule_id} • Severity: ${iss.severity}</div>`;
+
+      document.getElementById('drawerMeaning').textContent = `Violations reduce maintainability, increase defect vulnerability, or degrade runtime execution clarity.`;
+      document.getElementById('drawerGuidance').innerHTML = `<strong>Suggested Refactoring:</strong> Refactor '${iss.file}' around line ${iss.line} to comply with quality rules.`;
+
+      document.getElementById('inspectorDrawer').classList.add('open');
+    }
+
+    function inspectRisk(hash) {
+      if (!currentAnalysis || !currentAnalysis.risk) return;
+      const commits = (currentAnalysis.risk.data && currentAnalysis.risk.data.commits) || currentAnalysis.risk.commits || [];
+      const c = commits.find(item => item.commit_hash === hash);
+      if (!c) return;
+
+      activeDrawerTarget = { file: '', line: 1 };
+      document.getElementById('drawerBadge').textContent = `RISK TIER: ${c.risk_tier} (${Number(c.risk_score).toFixed(1)}/100)`;
+      document.getElementById('drawerBadge').className = `badge ${c.risk_tier === 'CRITICAL' || c.risk_tier === 'HIGH' ? 'badge-critical' : 'badge-medium'}`;
+      document.getElementById('drawerTitle').textContent = `Commit: ${c.commit_hash.slice(0, 8)} — ${c.author || 'Author'}`;
+      document.getElementById('drawerLocation').textContent = c.commit_message || 'No message';
+      document.getElementById('drawerWhat').textContent = `Commit risk score evaluated at ${Number(c.risk_score).toFixed(1)}/100 based on code churn, blast radius ripple, and local Random Forest ML.`;
+
+      const evContainer = document.getElementById('drawerEvidence');
+      evContainer.innerHTML = '';
+      (c.top_risk_factors || []).forEach(f => {
+        const div = document.createElement('div');
+        div.className = 'evidence-chip';
+        div.textContent = `• ${f.name || f.description || f}`;
+        evContainer.appendChild(div);
+      });
+
+      document.getElementById('drawerMeaning').textContent = `High churn combined with high fan-in blast radius significantly elevates the probability of introducing regression defects.`;
+      document.getElementById('drawerGuidance').innerHTML = `<strong>Review Recommendations:</strong> Require senior peer review and add automated regression unit tests before merging changes to core components.`;
+
+      document.getElementById('inspectorDrawer').classList.add('open');
+    }
+
     function renderZombiesTable(candidates) {
       const tbody = document.getElementById('zombieTableBody');
       tbody.innerHTML = '';
@@ -825,6 +1096,13 @@
       }
       candidates.forEach(c => {
         const tr = document.createElement('tr');
+        tr.className = 'clickable-row';
+        tr.onclick = (e) => {
+          if (e.target.tagName !== 'A') inspectZombie(c);
+        };
+        tr.ondblclick = () => {
+          openVSCode(c.file || c.file_path, c.line_number || 1);
+        };
         const badgeClass = c.confidence === 'HIGH' ? 'badge-critical' : (c.confidence === 'MEDIUM' ? 'badge-medium' : 'badge-low');
         const reasons = (c.reasons || []).map(r => `<span class="tag">${r}</span>`).join(' ');
         const sym = c.symbol || c.symbol_name;
@@ -834,31 +1112,14 @@
           <td><strong style="color: ${c.score >= 80 ? 'var(--rose)' : 'var(--amber)'}; font-size: 15px;">${Number(c.score).toFixed(1)}</strong></td>
           <td><span class="badge ${badgeClass}">${c.confidence}</span></td>
           <td><code style="color: var(--cyan);">${sym}</code></td>
-          <td><span style="color: var(--text-muted);">${file}</span></td>
+          <td>
+            <span style="color: var(--text-muted);">${file}</span>
+            <a href="vscode://file/${encodeURI(file)}:${c.line_number || 1}" title="Open in VS Code" class="tag" style="margin-left: 6px; text-decoration: none; color: var(--cyan); border-color: rgba(6,182,212,0.4);" onclick="event.stopPropagation()">VS Code</a>
+          </td>
           <td>${reasons || 'Unreferenced in codebase'}</td>
         `;
         tbody.appendChild(tr);
       });
-    }
-
-    function setQualityFilter(sev) {
-      qualityFilter = sev;
-      document.querySelectorAll('#tab-quality .pill').forEach(btn => {
-        btn.classList.toggle('active', btn.textContent.toLowerCase().includes(sev.toLowerCase()) || (sev === 'all' && btn.textContent === 'All'));
-      });
-      filterQuality();
-    }
-
-    function filterQuality() {
-      if (!currentAnalysis) return;
-      const search = (document.getElementById('qualitySearch').value || '').toLowerCase();
-      const issues = (currentAnalysis.quality && currentAnalysis.quality.issues) || [];
-      const filtered = issues.filter(item => {
-        const matchSev = qualityFilter === 'all' || item.severity === qualityFilter;
-        const matchSearch = !search || item.file.toLowerCase().includes(search) || item.rule_id.toLowerCase().includes(search) || item.message.toLowerCase().includes(search);
-        return matchSev && matchSearch;
-      });
-      renderQualityTable(filtered);
     }
 
     function renderQualityTable(issues) {
@@ -868,13 +1129,23 @@
         tbody.innerHTML = '<tr><td colspan="4" class="empty-state">No matching quality issues.</td></tr>';
         return;
       }
-      issues.forEach(iss => {
+      issues.forEach((iss) => {
         const tr = document.createElement('tr');
+        tr.className = 'clickable-row';
+        tr.onclick = (e) => {
+          if (e.target.tagName !== 'A') inspectQuality(iss);
+        };
+        tr.ondblclick = () => {
+          openVSCode(iss.file, iss.line || 1);
+        };
         const badgeClass = iss.severity === 'HIGH' ? 'badge-critical' : (iss.severity === 'MEDIUM' ? 'badge-medium' : 'badge-low');
         tr.innerHTML = `
           <td><span class="badge ${badgeClass}">${iss.severity}</span></td>
           <td><code class="tag">${iss.rule_id}</code></td>
-          <td><span style="color: var(--cyan);">${iss.file}</span>:<span style="color: var(--text-muted);">${iss.line}</span></td>
+          <td>
+            <span style="color: var(--cyan);">${iss.file}</span>:<span style="color: var(--text-muted);">${iss.line}</span>
+            <a href="vscode://file/${encodeURI(iss.file)}:${iss.line || 1}" title="Open in VS Code" class="tag" style="margin-left: 6px; text-decoration: none; color: var(--cyan); border-color: rgba(6,182,212,0.4);" onclick="event.stopPropagation()">VS Code</a>
+          </td>
           <td>${iss.message}</td>
         `;
         tbody.appendChild(tr);
@@ -896,6 +1167,8 @@
       }
       commits.forEach(c => {
         const tr = document.createElement('tr');
+        tr.className = 'clickable-row';
+        tr.onclick = () => inspectRisk(c.commit_hash);
         const badgeClass = c.risk_tier === 'CRITICAL' || c.risk_tier === 'HIGH' ? 'badge-critical' : (c.risk_tier === 'MEDIUM' ? 'badge-medium' : 'badge-low');
         const factors = (c.top_risk_factors || []).map(f => `<span class="tag">${f.name || f.description || f}</span>`).join(' ');
         const prob = c.ml_defect_probability !== undefined ? c.ml_defect_probability : c.defect_probability;
@@ -934,47 +1207,92 @@
       const canvas = document.getElementById('graphCanvas');
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
-      const width = canvas.width;
-      const height = canvas.height;
+      const width = canvas.width = canvas.parentElement.clientWidth || 1000;
+      const height = canvas.height = 440;
       ctx.clearRect(0, 0, width, height);
 
-      const nodes = [
-        { id: 'AppRouter', x: 500, y: 100, r: 18, color: '#06b6d4' },
-        { id: 'PaymentService', x: 340, y: 200, r: 15, color: '#8b5cf6' },
-        { id: 'TaxCalculator', x: 220, y: 320, r: 12, color: '#10b981' },
-        { id: 'OrderProcessor', x: 620, y: 220, r: 15, color: '#8b5cf6' },
-        { id: 'Helpers', x: 780, y: 320, r: 10, color: '#f59e0b' },
-        { id: 'AuthService', x: 440, y: 340, r: 14, color: '#3b82f6' },
-        { id: 'DatabaseClient', x: 560, y: 380, r: 12, color: '#64748b' }
-      ];
-      const links = [[0, 1], [0, 3], [1, 2], [3, 4], [1, 5], [3, 5], [5, 6]];
+      const topNodes = (currentAnalysis && currentAnalysis.graph && currentAnalysis.graph.top_fan_in_nodes) || [];
+      const centerX = width / 2;
+      const centerY = height / 2;
 
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-      ctx.lineWidth = 1.5;
-      links.forEach(([i, j]) => {
-        ctx.beginPath();
-        ctx.moveTo(nodes[i].x, nodes[i].y);
-        ctx.lineTo(nodes[j].x, nodes[j].y);
-        ctx.stroke();
+      if (!topNodes || topNodes.length === 0) {
+        ctx.fillStyle = '#64748b';
+        ctx.font = '14px -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('No graph data available. Run analysis first.', centerX, centerY);
+        return;
+      }
+
+      const count = Math.min(topNodes.length, 12);
+      const radius = Math.min(width, height) * 0.35;
+      const points = [];
+
+      // Center Root Node
+      const rootNode = topNodes[0];
+      points.push({
+        id: rootNode.symbol.split('.').pop(),
+        fullName: rootNode.symbol,
+        x: centerX,
+        y: centerY,
+        r: 22,
+        color: '#06b6d4',
+        fanIn: rootNode.fan_in
       });
 
-      nodes.forEach(n => {
+      // Satellite Nodes around perimeter
+      for (let i = 1; i < count; i++) {
+        const angle = (i - 1) * ((2 * Math.PI) / (count - 1));
+        const n = topNodes[i];
+        const shortName = n.symbol.split('.').pop();
+        const r = Math.max(12, Math.min(18, 10 + n.fan_in * 2));
+        const color = n.fan_in >= 4 ? '#8b5cf6' : n.fan_in >= 2 ? '#3b82f6' : '#10b981';
+        points.push({
+          id: shortName,
+          fullName: n.symbol,
+          x: centerX + Math.cos(angle) * radius,
+          y: centerY + Math.sin(angle) * radius,
+          r: r,
+          color: color,
+          fanIn: n.fan_in
+        });
+      }
+
+      // Draw connection lines to center hub
+      ctx.strokeStyle = 'rgba(6, 182, 212, 0.25)';
+      ctx.lineWidth = 1.5;
+      for (let i = 1; i < points.length; i++) {
         ctx.beginPath();
-        ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
-        ctx.fillStyle = n.color;
-        ctx.shadowColor = n.color;
-        ctx.shadowBlur = 10;
+        ctx.moveTo(points[0].x, points[0].y);
+        ctx.lineTo(points[i].x, points[i].y);
+        ctx.stroke();
+      }
+
+      // Draw nodes
+      points.forEach(p => {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fillStyle = p.color;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 12;
         ctx.fill();
         ctx.shadowBlur = 0;
 
-        ctx.fillStyle = '#fff';
-        ctx.font = '11px -apple-system, sans-serif';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 11px -apple-system, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(n.id, n.x, n.y + n.r + 14);
+        ctx.fillText(p.id, p.x, p.y + p.r + 14);
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '9px monospace';
+        ctx.fillText(`in: ${p.fanIn}`, p.x, p.y + p.r + 26);
       });
     }
 
     window.addEventListener('DOMContentLoaded', () => {
+      if (window.pywebview) {
+        const badge = document.querySelector('.brand-tag');
+        if (badge) badge.textContent = 'Desktop Edition';
+      }
       triggerAnalyze();
     });
   </script>

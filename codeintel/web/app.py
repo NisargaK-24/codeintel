@@ -258,6 +258,38 @@ def create_app(repo_path: str = ".") -> FastAPI:
             "commits": [c.model_dump() for c in d["git"].commits]
         }
 
+    @app.get("/api/browse_folder")
+    def browse_folder():
+        try:
+            import tkinter as tk
+            from tkinter import filedialog
+            root = tk.Tk()
+            root.withdraw()
+            root.attributes("-topmost", True)
+            folder = filedialog.askdirectory(title="Select Codebase Directory")
+            root.destroy()
+            return {"path": folder if folder else ""}
+        except Exception as e:
+            return {"path": "", "error": str(e)}
+
+    @app.get("/api/open_vscode")
+    def open_vscode(file_path: str, line: int = 1):
+        import webbrowser
+        target = Path(file_path).resolve()
+        webbrowser.open(f"vscode://file/{target}:{line}")
+        return {"status": "ok", "target": str(target), "line": line}
+
+    @app.get("/api/export_report")
+    def export_report_endpoint(path: Optional[str] = None):
+        from codeintel.service.orchestrator import AnalysisOrchestrator
+        from codeintel.reporting.reporter import ReportGenerator
+        target = Path(path).resolve() if path else root
+        orch = AnalysisOrchestrator()
+        result = orch.analyze(target)
+        dest = target / "codeintel_report.html"
+        ReportGenerator.export_html_report(result, dest)
+        return {"status": "ok", "path": str(dest)}
+
     return app
 
 

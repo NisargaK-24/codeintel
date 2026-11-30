@@ -1,9 +1,8 @@
 """
 CodeIntel - Windows Standalone GUI Launcher (.pyw)
-Launches without opening a command prompt / console window.
+Launches native desktop software without opening a console command prompt window.
 """
-from codeintel.desktop.app import main
+from desktop_app import main
 
 if __name__ == "__main__":
     main()
-

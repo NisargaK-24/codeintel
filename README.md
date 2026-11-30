@@ -59,7 +59,52 @@ pythonw CodeIntel.pyw
 
 # Option 4: Launch local web portal
 python run_app.py --web
+
+# Option 5: Launch full-screen interactive Terminal User Interface (TUI)
+codeintel tui
 ```
+
+### Interactive Terminal User Interface (TUI)
+CodeIntel includes a full-screen, reactive terminal application powered by Textual:
+```bash
+codeintel tui <path>
+```
+- **Dual-Pane Layout**: Browse overview metrics, zombie code tables, quality defects, central graph hubs, Git history, and blast radius chains.
+- **Inspector Drawer**: Selecting any candidate row displays its full human-readable explanation and remediation guidance.
+- **Hotkeys**:
+  - `[r]`: Re-analyze workspace.
+  - `[e]`: Export interactive HTML report.
+  - `[1-6]`: Quick switch between tabs.
+  - `[q]`: Quit.
+
+---
+
+## VS Code & IDE Extension Integration
+
+CodeIntel integrates directly into **VS Code**, **Cursor**, **VSCodium**, and any **LSP-compatible editor** (Neovim, JetBrains, Sublime Text).
+
+### 1. VS Code Extension (`extensions/vscode`)
+The included extension provides:
+- **Inline Diagnostics & Squiggles**: Fades unreferenced zombie code and highlights quality smells directly in the editor and **Problems Tab (`Ctrl+Shift+M`)**.
+- **Interactive CodeLens Annotations**: Live tags above functions (`🧟 Zombie Code: 0 callers (Score: 80) — Click for Safety Guide`).
+- **Activity Bar Sidebar**: Dedicated CodeIntel icon with trees for Architecture Health, Zombie Functions, Quality Issues, and Commit Risk.
+- **Embedded Webview Dashboard**: Run `CodeIntel: Open Webview Dashboard` (`Ctrl+Shift+P`) to view the interactive dashboard inside VS Code.
+- **"Open in VS Code" Links**: Jump straight to source code files and lines.
+
+#### One-Click Install to VS Code
+```powershell
+python package_vscode_extension.py
+```
+*Reload VS Code (`Ctrl+Shift+P` -> `Developer: Reload Window`) and CodeIntel will activate automatically on Python, TypeScript, and JavaScript projects.*
+
+### 2. Universal Language Server Protocol (LSP) Server
+Run the LSP server on stdio for any IDE:
+```bash
+codeintel lsp
+```
+Compatible with any LSP v3.17 client (Neovim `nvim-lspconfig`, Helix, Sublime LSP, Emacs lsp-mode).
+
+---
 
 ### Standalone Software Features
 1. **Browse Folder Dialog & Manual Path Input**: Select any directory on any drive (e.g. `C:\Users\...\MyProject`, `D:\repo`) without opening terminal windows or navigating directories.

@@ -47,6 +47,10 @@ ENV/
 env.bak/
 venv.bak/
 
+# Generated reports & packages
+codeintel_report.html
+*.vsix
+
 # IDE & editors
 .idea/
 .vscode/

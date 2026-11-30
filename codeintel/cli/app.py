@@ -816,3 +816,22 @@ def desktop_cmd(
     run_server(str(target), host="127.0.0.1", port=port)
 
 
+@app.command("tui")
+def tui_cmd(
+    path: str = typer.Argument(".", help="Path to repository directory to analyze")
+):
+    """Launch CodeIntel Full-Screen Interactive Terminal User Interface (TUI)."""
+    from codeintel.tui.app import run_tui
+    target = Path(path).resolve()
+    run_tui(str(target))
+
+
+@app.command("lsp")
+def lsp_cmd():
+    """Launch CodeIntel Language Server Protocol (LSP) Server for VS Code and IDEs."""
+    from codeintel.lsp.server import run_lsp
+    run_lsp()
+
+
+
+

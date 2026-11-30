@@ -1,0 +1,129 @@
+{
+  "name": "codeintel-vscode",
+  "displayName": "CodeIntel — Static Code Intelligence & Zombie Code Detection",
+  "description": "Intelligent zombie code detection, static code quality diagnostics, and predictive commit risk analysis (100% Local / Zero LLMs).",
+  "version": "0.1.0",
+  "publisher": "codeintel",
+  "icon": "media/icon.png",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Linters",
+    "Programming Languages",
+    "Other"
+  ],
+  "keywords": [
+    "zombie-code",
+    "dead-code",
+    "code-quality",
+    "commit-risk",
+    "static-analysis",
+    "ast",
+    "cyclomatic-complexity"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "workspaceContains:**/*.py",
+    "workspaceContains:**/*.ts",
+    "workspaceContains:**/*.js"
+  ],
+  "main": "./src/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "codeintel.analyzeWorkspace",
+        "title": "CodeIntel: Analyze Workspace",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "codeintel.openDashboard",
+        "title": "CodeIntel: Open Webview Dashboard",
+        "icon": "$(dashboard)"
+      },
+      {
+        "command": "codeintel.showRiskReport",
+        "title": "CodeIntel: Show Commit Risk Report",
+        "icon": "$(flame)"
+      },
+      {
+        "command": "codeintel.exportHtmlReport",
+        "title": "CodeIntel: Export Standalone HTML Report",
+        "icon": "$(export)"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "codeintel-sidebar",
+          "title": "CodeIntel",
+          "icon": "media/sidebar-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "codeintel-sidebar": [
+        {
+          "id": "codeintel.overviewView",
+          "name": "Architecture Health"
+        },
+        {
+          "id": "codeintel.zombiesView",
+          "name": "Zombie Code Findings"
+        },
+        {
+          "id": "codeintel.qualityView",
+          "name": "Code Quality Issues"
+        },
+        {
+          "id": "codeintel.riskView",
+          "name": "Predictive Commit Risk"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "codeintel.analyzeWorkspace",
+          "when": "view == codeintel.overviewView || view == codeintel.zombiesView",
+          "group": "navigation"
+        },
+        {
+          "command": "codeintel.openDashboard",
+          "when": "view == codeintel.overviewView",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "CodeIntel",
+      "properties": {
+        "codeintel.pythonPath": {
+          "type": "string",
+          "default": "python",
+          "description": "Path to Python executable with CodeIntel installed."
+        },
+        "codeintel.enableCodeLens": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable inline CodeLens annotations above functions for dead code and complexity."
+        },
+        "codeintel.enableZombieDetection": {
+          "type": "boolean",
+          "default": true,
+          "description": "Highlight unused and suspected dead code functions."
+        },
+        "codeintel.minZombieScore": {
+          "type": "number",
+          "default": 60,
+          "description": "Minimum suspicion score (0-100) to flag as potential zombie code."
+        },
+        "codeintel.autoAnalyzeOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically run CodeIntel analysis on file save."
+        }
+      }
+    }
+  }
+}

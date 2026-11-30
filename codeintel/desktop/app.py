@@ -33,7 +33,7 @@ EMERALD = "#34d399"      # Success Emerald
 class CodeIntelDesktopApp:
     """Standalone Desktop Application for CodeIntel."""
 
-    def __init__(self, root: tk.Tk):
+    def __init__(self, root: tk.Tk, initial_path: str = "."):
         self.root = root
         self.root.title("CodeIntel — Standalone Static Code Intelligence Software")
         self.root.geometry("1340x860")
@@ -41,13 +41,23 @@ class CodeIntelDesktopApp:
         self.root.configure(bg=BG_MAIN)
 
         # State
-        default_path = str(Path("C:/carcblog-main" if Path("C:/carcblog-main").exists() else ".").resolve())
-        self.current_repo_path = tk.StringVar(value=default_path)
+        target_init = initial_path if initial_path and initial_path != "." else ("C:/carcblog-main" if Path("C:/carcblog-main").exists() else ".")
+        self.current_repo_path = tk.StringVar(value=str(Path(target_init).resolve()))
         self.status_text = tk.StringVar(value="Ready. Select a code folder and click 'Analyze Codebase'.")
         self.stage_progress = tk.DoubleVar(value=0.0)
         self.current_result: ComprehensiveAnalysisResult | None = None
         self.is_analyzing = False
         self._cancel_requested = False
+
+        # Filter states
+        self._raw_zombies = []
+        self._raw_quality = []
+        self._raw_graph = []
+        self.var_zombie_search = tk.StringVar()
+        self.var_zombie_conf = tk.StringVar(value="ALL")
+        self.var_quality_search = tk.StringVar()
+        self.var_quality_sev = tk.StringVar(value="ALL")
+        self.var_graph_search = tk.StringVar()
 
         self._setup_styles()
         self._build_ui()
@@ -83,8 +93,8 @@ class CodeIntelDesktopApp:
         self.style.map("TNotebook.Tab", background=[("selected", BG_CARD)], foreground=[("selected", "#fff")])
 
         # Treeview Tables
-        self.style.configure("Treeview", background=BG_PANEL, foreground=TEXT_MAIN, fieldbackground=BG_PANEL, rowheight=28, borderwidth=0, font=("Segoe UI", 10))
-        self.style.configure("Treeview.Heading", background=BG_CARD, foreground="#fff", font=("Segoe UI", 10, "bold"), relief="flat")
+        self.style.configure("Treeview", background=BG_PANEL, foreground=TEXT_MAIN, fieldbackground=BG_PANEL, rowheight=30, borderwidth=0, font=("Segoe UI", 9))
+        self.style.configure("Treeview.Heading", background=BG_CARD, foreground="#ffffff", font=("Segoe UI", 9, "bold"), relief="flat", padding=(6, 6))
         self.style.map("Treeview", background=[("selected", "#0284c7")])
 
     def _build_ui(self):
@@ -115,7 +125,13 @@ class CodeIntelDesktopApp:
         btn_export.pack(side="left", padx=(0, 8))
 
         btn_web = ttk.Button(top_bar, text="🌐 Web UI", style="Secondary.TButton", command=self._open_web_browser)
-        btn_web.pack(side="left")
+        btn_web.pack(side="left", padx=(0, 8))
+
+        btn_tui = ttk.Button(top_bar, text="📟 TUI", style="Secondary.TButton", command=self._launch_terminal_tui)
+        btn_tui.pack(side="left", padx=(0, 8))
+
+        btn_vscode = ttk.Button(top_bar, text="💻 VS Code", style="Secondary.TButton", command=self._open_in_vscode)
+        btn_vscode.pack(side="left")
 
         # 2. Main Notebook Tabs
         self.notebook = ttk.Notebook(self.root)
@@ -211,9 +227,29 @@ class CodeIntelDesktopApp:
         self.notebook.add(tab, text="🧟 Zombie Code")
 
         info_frame = ttk.Frame(tab, style="Panel.TFrame", padding=10)
-        info_frame.pack(fill="x", pady=(0, 10))
+        info_frame.pack(fill="x", pady=(0, 8))
         ttk.Label(info_frame, text="What is Zombie Code?", font=("Segoe UI", 11, "bold"), foreground=CYAN, background=BG_PANEL).pack(anchor="w")
         ttk.Label(info_frame, text="Functions or methods that have 0 incoming callers in the dependency graph, are never imported, and have zero symbol references across the project. NOTE: Suspected zombie code is not automatically safe to delete. Review dynamic usages before removing.", style="Muted.TLabel", wraplength=1100).pack(anchor="w")
+
+        # Filter bar
+        filter_bar = ttk.Frame(tab, style="Panel.TFrame", padding=8)
+        filter_bar.pack(fill="x", pady=(0, 8))
+        ttk.Label(filter_bar, text="🔍 Filter:", style="Panel.TLabel", font=("Segoe UI", 9, "bold")).pack(side="left", padx=(4, 6))
+
+        entry_z = tk.Entry(filter_bar, textvariable=self.var_zombie_search, bg=BG_CARD, fg="#fff", insertbackground="#fff", relief="flat", font=("Segoe UI", 9), width=32)
+        entry_z.pack(side="left", padx=(0, 12), ipady=3)
+        self.var_zombie_search.trace_add("write", lambda *args: self._filter_zombies_tree())
+
+        ttk.Label(filter_bar, text="Confidence:", style="Muted.TLabel").pack(side="left", padx=(0, 6))
+        for opt in ("ALL", "HIGH", "MEDIUM", "LOW"):
+            rb = tk.Radiobutton(filter_bar, text=opt, variable=self.var_zombie_conf, value=opt,
+                                command=self._filter_zombies_tree, bg=BG_PANEL, fg=TEXT_MAIN,
+                                selectcolor=BG_CARD, activebackground=BG_PANEL, activeforeground=CYAN,
+                                font=("Segoe UI", 8, "bold"))
+            rb.pack(side="left", padx=2)
+
+        lbl_hint = ttk.Label(filter_bar, text="💡 Double-click any row to jump to code in VS Code", style="Muted.TLabel")
+        lbl_hint.pack(side="right", padx=10)
 
         table_frame = ttk.Frame(tab)
         table_frame.pack(fill="both", expand=True)
@@ -232,17 +268,32 @@ class CodeIntelDesktopApp:
         self.tree_zombies.column("File Location", width=300)
         self.tree_zombies.column("Primary Reason", width=360)
 
+        # Tags for colored text
+        self.tree_zombies.tag_configure("high", foreground=ROSE)
+        self.tree_zombies.tag_configure("medium", foreground=AMBER)
+        self.tree_zombies.tag_configure("low", foreground=CYAN)
+
         scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree_zombies.yview)
         self.tree_zombies.configure(yscrollcommand=scrollbar.set)
         self.tree_zombies.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
 
         self.tree_zombies.bind("<<TreeviewSelect>>", self._on_zombie_select)
+        self.tree_zombies.bind("<Double-1>", lambda e: self._jump_selected_zombie_to_vscode())
 
         # Inspector Panel
         inspector = ttk.Frame(tab, style="Panel.TFrame", padding=12)
         inspector.pack(fill="x", pady=(10, 0))
-        ttk.Label(inspector, text="Detailed Explanation & Remediation Guidance (Click row to inspect):", font=("Segoe UI", 10, "bold"), foreground=CYAN, background=BG_PANEL).pack(anchor="w")
+
+        insp_header = ttk.Frame(inspector, style="Panel.TFrame")
+        insp_header.pack(fill="x", pady=(0, 4))
+        ttk.Label(insp_header, text="Detailed Explanation & Remediation Guidance (Click row to inspect):", font=("Segoe UI", 10, "bold"), foreground=CYAN, background=BG_PANEL).pack(side="left")
+
+        btn_copy = ttk.Button(insp_header, text="📋 Copy Details", style="Secondary.TButton", command=self._copy_zombie_detail)
+        btn_copy.pack(side="right", padx=(4, 0))
+        btn_vs = ttk.Button(insp_header, text="💻 Jump to Code", style="Primary.TButton", command=self._jump_selected_zombie_to_vscode)
+        btn_vs.pack(side="right", padx=(4, 0))
+
         self.txt_zombie_detail = tk.Text(inspector, bg=BG_CARD, fg=TEXT_MAIN, height=5, relief="flat", font=("Segoe UI", 10), wrap="word", padx=8, pady=8)
         self.txt_zombie_detail.pack(fill="x", pady=(4, 0))
         self.txt_zombie_detail.insert("1.0", "Click any candidate above to inspect its full evidence factors, score breakdown, and deletion safety recommendations.")
@@ -254,9 +305,29 @@ class CodeIntelDesktopApp:
         self.notebook.add(tab, text="🛡️ Code Quality")
 
         info_frame = ttk.Frame(tab, style="Panel.TFrame", padding=10)
-        info_frame.pack(fill="x", pady=(0, 10))
+        info_frame.pack(fill="x", pady=(0, 8))
         ttk.Label(info_frame, text="Static Code Quality & Standards (CQ001 – CQ008):", font=("Segoe UI", 11, "bold"), foreground=CYAN, background=BG_PANEL).pack(anchor="w")
         ttk.Label(info_frame, text="Evaluates cyclomatic complexity (limit: 10), nesting depth (limit: 4), parameter count (limit: 5), function length (limit: 50 lines), unused imports, and hardcoded plaintext credentials.", style="Muted.TLabel", wraplength=1100).pack(anchor="w")
+
+        # Filter bar
+        filter_bar = ttk.Frame(tab, style="Panel.TFrame", padding=8)
+        filter_bar.pack(fill="x", pady=(0, 8))
+        ttk.Label(filter_bar, text="🔍 Filter:", style="Panel.TLabel", font=("Segoe UI", 9, "bold")).pack(side="left", padx=(4, 6))
+
+        entry_q = tk.Entry(filter_bar, textvariable=self.var_quality_search, bg=BG_CARD, fg="#fff", insertbackground="#fff", relief="flat", font=("Segoe UI", 9), width=32)
+        entry_q.pack(side="left", padx=(0, 12), ipady=3)
+        self.var_quality_search.trace_add("write", lambda *args: self._filter_quality_tree())
+
+        ttk.Label(filter_bar, text="Severity:", style="Muted.TLabel").pack(side="left", padx=(0, 6))
+        for opt in ("ALL", "HIGH", "MEDIUM", "LOW"):
+            rb = tk.Radiobutton(filter_bar, text=opt, variable=self.var_quality_sev, value=opt,
+                                command=self._filter_quality_tree, bg=BG_PANEL, fg=TEXT_MAIN,
+                                selectcolor=BG_CARD, activebackground=BG_PANEL, activeforeground=ROSE,
+                                font=("Segoe UI", 8, "bold"))
+            rb.pack(side="left", padx=2)
+
+        lbl_hint = ttk.Label(filter_bar, text="💡 Double-click any row to jump to code in VS Code", style="Muted.TLabel")
+        lbl_hint.pack(side="right", padx=10)
 
         table_frame = ttk.Frame(tab)
         table_frame.pack(fill="both", expand=True)
@@ -273,16 +344,32 @@ class CodeIntelDesktopApp:
         self.tree_quality.column("File & Line", width=260)
         self.tree_quality.column("Message", width=650)
 
+        # Tags for colored text
+        self.tree_quality.tag_configure("high", foreground=ROSE)
+        self.tree_quality.tag_configure("medium", foreground=AMBER)
+        self.tree_quality.tag_configure("low", foreground=TEXT_MAIN)
+
         scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree_quality.yview)
         self.tree_quality.configure(yscrollcommand=scrollbar.set)
         self.tree_quality.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
 
         self.tree_quality.bind("<<TreeviewSelect>>", self._on_quality_select)
+        self.tree_quality.bind("<Double-1>", lambda e: self._jump_selected_quality_to_vscode())
 
+        # Inspector Panel
         inspector = ttk.Frame(tab, style="Panel.TFrame", padding=12)
         inspector.pack(fill="x", pady=(10, 0))
-        ttk.Label(inspector, text="Defect Description & Recommended Refactoring Fix:", font=("Segoe UI", 10, "bold"), foreground=CYAN, background=BG_PANEL).pack(anchor="w")
+
+        insp_header = ttk.Frame(inspector, style="Panel.TFrame")
+        insp_header.pack(fill="x", pady=(0, 4))
+        ttk.Label(insp_header, text="Defect Description & Recommended Refactoring Fix (Click row to inspect):", font=("Segoe UI", 10, "bold"), foreground=CYAN, background=BG_PANEL).pack(side="left")
+
+        btn_copy = ttk.Button(insp_header, text="📋 Copy Details", style="Secondary.TButton", command=self._copy_quality_detail)
+        btn_copy.pack(side="right", padx=(4, 0))
+        btn_vs = ttk.Button(insp_header, text="💻 Jump to Code", style="Primary.TButton", command=self._jump_selected_quality_to_vscode)
+        btn_vs.pack(side="right", padx=(4, 0))
+
         self.txt_quality_detail = tk.Text(inspector, bg=BG_CARD, fg=TEXT_MAIN, height=5, relief="flat", font=("Segoe UI", 10), wrap="word", padx=8, pady=8)
         self.txt_quality_detail.pack(fill="x", pady=(4, 0))
         self.txt_quality_detail.insert("1.0", "Click any defect above to inspect why it triggers a defect and how to resolve it.")
@@ -294,12 +381,12 @@ class CodeIntelDesktopApp:
         self.notebook.add(tab, text="🕸️ Dependency Graph")
 
         info_frame = ttk.Frame(tab, style="Panel.TFrame", padding=10)
-        info_frame.pack(fill="x", pady=(0, 10))
+        info_frame.pack(fill="x", pady=(0, 8))
         ttk.Label(info_frame, text="Dependency & Call Graph Architecture:", font=("Segoe UI", 11, "bold"), foreground=CYAN, background=BG_PANEL).pack(anchor="w")
         ttk.Label(info_frame, text="Directed graph connecting callers to callees and files to imported modules. High Fan-In components are critical structural anchors that affect multiple downstream features.", style="Muted.TLabel", wraplength=1100).pack(anchor="w")
 
         stats_row = ttk.Frame(tab)
-        stats_row.pack(fill="x", pady=(0, 10))
+        stats_row.pack(fill="x", pady=(0, 8))
 
         self.lbl_graph_nodes = ttk.Label(stats_row, text="Total Nodes: --", style="Panel.TLabel", padding=10)
         self.lbl_graph_nodes.pack(side="left", fill="x", expand=True, padx=4)
@@ -309,6 +396,18 @@ class CodeIntelDesktopApp:
         self.lbl_graph_imports.pack(side="left", fill="x", expand=True, padx=4)
         self.lbl_graph_cycles = ttk.Label(stats_row, text="Cycles: 0", style="Panel.TLabel", padding=10)
         self.lbl_graph_cycles.pack(side="left", fill="x", expand=True, padx=4)
+
+        # Filter bar
+        filter_bar = ttk.Frame(tab, style="Panel.TFrame", padding=8)
+        filter_bar.pack(fill="x", pady=(0, 8))
+        ttk.Label(filter_bar, text="🔍 Search Component:", style="Panel.TLabel", font=("Segoe UI", 9, "bold")).pack(side="left", padx=(4, 6))
+
+        entry_g = tk.Entry(filter_bar, textvariable=self.var_graph_search, bg=BG_CARD, fg="#fff", insertbackground="#fff", relief="flat", font=("Segoe UI", 9), width=36)
+        entry_g.pack(side="left", padx=(0, 12), ipady=3)
+        self.var_graph_search.trace_add("write", lambda *args: self._filter_graph_tree())
+
+        lbl_hint = ttk.Label(filter_bar, text="💡 Double-click any row to jump to symbol in VS Code", style="Muted.TLabel")
+        lbl_hint.pack(side="right", padx=10)
 
         table_frame = ttk.Frame(tab)
         table_frame.pack(fill="both", expand=True)
@@ -325,10 +424,14 @@ class CodeIntelDesktopApp:
         self.tree_graph.column("Fan-Out", width=140, anchor="center")
         self.tree_graph.column("Description", width=450)
 
+        self.tree_graph.tag_configure("hub", foreground=AMBER)
+
         scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree_graph.yview)
         self.tree_graph.configure(yscrollcommand=scrollbar.set)
         self.tree_graph.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
+
+        self.tree_graph.bind("<Double-1>", lambda e: self._jump_selected_graph_to_vscode())
 
     # ---------------- TAB 5: GIT ----------------
     def _build_git_tab(self):
@@ -559,38 +662,20 @@ EXECUTIVE INSIGHTS:
         self.txt_overview_desc.config(state="disabled")
 
         # 2. Zombies Tree
-        self.tree_zombies.delete(*self.tree_zombies.get_children())
-        for c in result.zombies.candidates:
-            primary_reason = c.reasons[0] if c.reasons else "No direct callers in dependency graph"
-            self.tree_zombies.insert("", "end", values=(
-                f"{c.score:.1f}",
-                c.confidence.value,
-                c.symbol,
-                c.file,
-                primary_reason
-            ))
+        self._raw_zombies = result.zombies.candidates
+        self._filter_zombies_tree()
 
         # 3. Quality Tree
-        self.tree_quality.delete(*self.tree_quality.get_children())
-        for iss in result.quality.issues:
-            self.tree_quality.insert("", "end", values=(
-                iss.severity.value,
-                iss.rule_id,
-                f"{iss.file}:{iss.line}",
-                iss.message
-            ))
+        self._raw_quality = result.quality.issues
+        self._filter_quality_tree()
 
         # 4. Graph Tree
-        self.tree_graph.delete(*self.tree_graph.get_children())
         self.lbl_graph_nodes.config(text=f"Total Nodes: {result.graph_summary.total_nodes}")
         self.lbl_graph_edges.config(text=f"Call Edges: {result.graph_summary.call_edges_count}")
         self.lbl_graph_imports.config(text=f"Import Edges: {result.graph_summary.import_edges_count}")
         self.lbl_graph_cycles.config(text=f"Cycles: {result.graph_summary.cyclic_dependencies_count}")
-
-        for item in result.top_fan_in_nodes:
-            fan_in = item["fan_in"]
-            role = f"Central hub invoked by {fan_in} dependent components." if fan_in >= 3 else "Standard module component."
-            self.tree_graph.insert("", "end", values=(item["symbol"], fan_in, item["fan_out"], role))
+        self._raw_graph = result.top_fan_in_nodes
+        self._filter_graph_tree()
 
         # 5. Git Tree
         self.tree_git.delete(*self.tree_git.get_children())
@@ -757,6 +842,134 @@ REVIEW RECOMMENDATIONS:
         self.txt_risk_detail.insert("1.0", detail)
         self.txt_risk_detail.config(state="disabled")
 
+    # ---------------- REAL-TIME FILTERING & JUMP ACTIONS ----------------
+    def _filter_zombies_tree(self):
+        if not hasattr(self, "tree_zombies"):
+            return
+        self.tree_zombies.delete(*self.tree_zombies.get_children())
+        query = self.var_zombie_search.get().strip().lower()
+        conf_filter = self.var_zombie_conf.get()
+
+        for c in self._raw_zombies:
+            conf_str = c.confidence.value
+            if conf_filter != "ALL" and conf_str != conf_filter:
+                continue
+            if query:
+                sym_match = query in c.symbol.lower()
+                file_match = query in c.file.lower()
+                reason_match = any(query in r.lower() for r in c.reasons)
+                if not (sym_match or file_match or reason_match):
+                    continue
+
+            tag = "high" if conf_str == "HIGH" else "medium" if conf_str == "MEDIUM" else "low"
+            primary_reason = c.reasons[0] if c.reasons else "No direct callers in dependency graph"
+            self.tree_zombies.insert("", "end", values=(
+                f"{c.score:.1f}",
+                conf_str,
+                c.symbol,
+                c.file,
+                primary_reason
+            ), tags=(tag,))
+
+    def _filter_quality_tree(self):
+        if not hasattr(self, "tree_quality"):
+            return
+        self.tree_quality.delete(*self.tree_quality.get_children())
+        query = self.var_quality_search.get().strip().lower()
+        sev_filter = self.var_quality_sev.get()
+
+        for iss in self._raw_quality:
+            sev_str = iss.severity.value
+            if sev_filter != "ALL" and sev_str != sev_filter:
+                continue
+            if query:
+                rule_match = query in iss.rule_id.lower()
+                file_match = query in iss.file.lower()
+                msg_match = query in iss.message.lower()
+                if not (rule_match or file_match or msg_match):
+                    continue
+
+            tag = "high" if sev_str == "HIGH" else "medium" if sev_str == "MEDIUM" else "low"
+            self.tree_quality.insert("", "end", values=(
+                sev_str,
+                iss.rule_id,
+                f"{iss.file}:{iss.line}",
+                iss.message
+            ), tags=(tag,))
+
+    def _filter_graph_tree(self):
+        if not hasattr(self, "tree_graph"):
+            return
+        self.tree_graph.delete(*self.tree_graph.get_children())
+        query = self.var_graph_search.get().strip().lower()
+
+        for item in self._raw_graph:
+            sym = item["symbol"]
+            if query and query not in sym.lower():
+                continue
+            fan_in = item["fan_in"]
+            role = f"Central hub invoked by {fan_in} dependent components." if fan_in >= 3 else "Standard module component."
+            tag = "hub" if fan_in >= 3 else ""
+            self.tree_graph.insert("", "end", values=(sym, fan_in, item["fan_out"], role), tags=(tag,))
+
+    def _jump_file_line_to_vscode(self, file_path: str, line: int = 1):
+        try:
+            target = Path(file_path)
+            if not target.is_absolute():
+                base = Path(self.current_repo_path.get().strip() or ".").resolve()
+                target = base / file_path
+            resolved = target.resolve()
+            webbrowser.open(f"vscode://file/{resolved}:{line}")
+        except Exception as e:
+            print(f"[VS Code Jump Error] {e}", file=sys.stderr)
+
+    def _jump_selected_zombie_to_vscode(self):
+        selected = self.tree_zombies.selection()
+        if not selected or not self.current_result:
+            return
+        vals = self.tree_zombies.item(selected[0], "values")
+        sym_name = vals[2]
+        cand = next((c for c in self.current_result.zombies.candidates if c.symbol == sym_name), None)
+        if cand:
+            self._jump_file_line_to_vscode(cand.file, cand.line_number or 1)
+
+    def _copy_zombie_detail(self):
+        txt = self.txt_zombie_detail.get("1.0", "end-1c").strip()
+        if txt:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(txt)
+            self.status_text.set("Copied zombie inspection details to clipboard.")
+
+    def _jump_selected_quality_to_vscode(self):
+        selected = self.tree_quality.selection()
+        if not selected or not self.current_result:
+            return
+        vals = self.tree_quality.item(selected[0], "values")
+        loc = vals[2]
+        parts = loc.split(":")
+        file_path = parts[0]
+        line = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 1
+        self._jump_file_line_to_vscode(file_path, line)
+
+    def _copy_quality_detail(self):
+        txt = self.txt_quality_detail.get("1.0", "end-1c").strip()
+        if txt:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(txt)
+            self.status_text.set("Copied quality defect details to clipboard.")
+
+    def _jump_selected_graph_to_vscode(self):
+        selected = self.tree_graph.selection()
+        if not selected or not self.current_result:
+            return
+        vals = self.tree_graph.item(selected[0], "values")
+        sym_name = vals[0]
+        if self.current_result.code_index and sym_name in self.current_result.code_index.symbols:
+            s = self.current_result.code_index.symbols[sym_name]
+            self._jump_file_line_to_vscode(s.file_path, s.line_number or 1)
+        else:
+            self._open_in_vscode()
+
     def _export_html_report(self):
         if not self.current_result:
             messagebox.showinfo("No Analysis Data", "Please analyze a repository before exporting a report.")
@@ -792,10 +1005,26 @@ REVIEW RECOMMENDATIONS:
         time.sleep(1.0)
         webbrowser.open_new_tab(url)
 
+    def _open_in_vscode(self):
+        target = self.current_repo_path.get().strip() or "."
+        resolved = Path(target).resolve()
+        webbrowser.open(f"vscode://file/{resolved}")
 
-def main():
+    def _launch_terminal_tui(self):
+        import subprocess
+        target = self.current_repo_path.get().strip() or "."
+        cmd = [sys.executable, "-m", "codeintel.main", "tui", target]
+        if sys.platform == "win32":
+            subprocess.Popen(["cmd.exe", "/c", "start"] + cmd, shell=True)
+        else:
+            subprocess.Popen(cmd)
+
+
+
+def main(target_path: str | None = None):
+    initial = target_path if target_path else (sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else ".")
     root = tk.Tk()
-    app = CodeIntelDesktopApp(root)
+    app = CodeIntelDesktopApp(root, initial_path=initial)
     root.after(250, app._start_analysis_thread)
     root.mainloop()
 
