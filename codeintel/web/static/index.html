@@ -644,24 +644,67 @@
       <!-- TAB 5: GRAPH -->
       <section id="tab-graph" class="tab-pane">
         <div class="glass-card">
-          <div class="card-header-flex">
-            <h2 class="section-title">Dependency & Call Graph Canvas</h2>
-            <div class="graph-stats-chip" id="graphChip">Nodes: 0 | Edges: 0</div>
+          <div class="card-header-flex" style="flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+            <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+              <h2 class="section-title" style="margin: 0;">Dependency & Call Graph Canvas</h2>
+              <div class="filter-pill-group">
+                <button class="pill active" id="btnGraphCall" onclick="switchGraphMode('calls')">Core Symbol Calls</button>
+                <button class="pill" id="btnGraphMod" onclick="switchGraphMode('modules')">Module Architecture</button>
+              </div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+              <input type="text" id="graphSearchInput" placeholder="Filter or focus symbol..." class="search-box" style="width: 200px; padding: 6px 12px; font-size: 12px;" oninput="onGraphSearch(this.value)">
+              <div class="graph-stats-chip" id="graphChip">Nodes: 0 | Edges: 0 | Cycles: 0</div>
+            </div>
           </div>
-          <div class="canvas-wrapper">
-            <canvas id="graphCanvas" width="1000" height="440"></canvas>
-            <div class="canvas-hint">Interactive caller-callee NetworkX visualizer</div>
+
+          <div style="display: flex; gap: 16px; margin-bottom: 10px; font-size: 11px; color: var(--text-muted); flex-wrap: wrap; align-items: center;">
+            <span><span style="color: #8b5cf6;">●</span> Classes & Core Hubs</span>
+            <span><span style="color: #10b981;">●</span> Functions & Methods</span>
+            <span><span style="color: #06b6d4;">●</span> Packages & Modules</span>
+            <span><span style="color: var(--amber);">──►</span> Directed Call / Import Arrow</span>
+            <span style="margin-left: auto; color: var(--text-dim);">Hover to trace • Click to inspect • Double-click to open in Code</span>
+          </div>
+
+          <div class="canvas-wrapper" style="position: relative;">
+            <canvas id="graphCanvas" width="1000" height="460" style="cursor: grab;"></canvas>
+            <div id="graphTooltip" style="position: absolute; display: none; background: rgba(15, 23, 42, 0.95); border: 1px solid var(--card-border); border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #fff; pointer-events: none; z-index: 10; box-shadow: 0 8px 24px rgba(0,0,0,0.5);"></div>
+          </div>
+
+          <!-- ACTIVE NODE INSPECTION BAR -->
+          <div id="graphNodeDetails" style="margin-top: 14px; background: rgba(15, 23, 42, 0.6); border: 1px solid var(--card-border); border-radius: 8px; padding: 12px 16px; display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <span id="gnBadge" class="badge badge-medium">FUNCTION</span>
+              <div>
+                <strong id="gnName" style="color: #fff; font-size: 14px;">Symbol Name</strong>
+                <div id="gnLocation" style="color: var(--text-dim); font-size: 12px; margin-top: 2px;">file.py:line</div>
+              </div>
+            </div>
+            <div style="display: flex; gap: 14px; align-items: center; font-size: 13px;">
+              <div><span style="color: var(--text-muted);">Incoming Callers:</span> <strong id="gnCallers" style="color: var(--emerald);">0</strong></div>
+              <div><span style="color: var(--text-muted);">Outgoing Dependencies:</span> <strong id="gnCallees" style="color: var(--amber);">0</strong></div>
+              <button id="gnVSCodeBtn" class="tag" style="cursor: pointer; color: var(--cyan); border-color: rgba(6,182,212,0.5); padding: 4px 10px; font-size: 12px;">Open in VS Code</button>
+            </div>
           </div>
         </div>
 
         <div class="glass-card" style="margin-top: 24px;">
-          <h2 class="section-title">Top Fan-In Central Hubs (Most Dependent Components)</h2>
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+            <h2 class="section-title" style="margin: 0;">Top Architectural Central Hubs (Ranked by Fan-In)</h2>
+            <span style="font-size: 12px; color: var(--text-dim);">Click any component below to focus it in the canvas above</span>
+          </div>
           <div class="table-container">
             <table>
               <thead>
-                <tr><th>Symbol Qualified Name</th><th>Fan-In (Callers Count)</th><th>Fan-Out (Dependencies)</th></tr>
+                <tr>
+                  <th>Component Symbol</th>
+                  <th>Kind</th>
+                  <th>Location</th>
+                  <th>Incoming Callers (Fan-In)</th>
+                  <th>Outgoing Dependencies (Fan-Out)</th>
+                </tr>
               </thead>
-              <tbody id="topFanInBody"><tr><td colspan="3" class="empty-state">No graph data.</td></tr></tbody>
+              <tbody id="topFanInBody"><tr><td colspan="5" class="empty-state">No graph data.</td></tr></tbody>
             </table>
           </div>
         </div>
@@ -905,7 +948,8 @@
       renderRiskSection(risk);
       renderTopFanIn(graph.top_fan_in_nodes || []);
       if (graph.summary) {
-        document.getElementById('graphChip').textContent = `Nodes: ${graph.summary.total_nodes} | Edges: ${graph.summary.total_edges} | Cycles: ${graph.summary.cycles_count}`;
+        const cycles = graph.summary.cyclic_dependencies_count !== undefined ? graph.summary.cyclic_dependencies_count : (graph.summary.cycles_count || 0);
+        document.getElementById('graphChip').textContent = `Nodes: ${graph.summary.total_nodes} | Edges: ${graph.summary.total_edges} | Cycles: ${cycles}`;
       }
     }
 
@@ -1429,22 +1473,90 @@
       applyRiskFilters();
     }
 
+    let graphMode = 'calls';
+    let graphFilterQuery = '';
+    let graphRenderPoints = [];
+    let graphRenderEdges = [];
+    let hoveredGraphNode = null;
+    let selectedGraphNode = null;
+
+    function switchGraphMode(mode) {
+      graphMode = mode;
+      document.getElementById('btnGraphCall')?.classList.toggle('active', mode === 'calls');
+      document.getElementById('btnGraphMod')?.classList.toggle('active', mode === 'modules');
+      hoveredGraphNode = null;
+      selectedGraphNode = null;
+      const detailsEl = document.getElementById('graphNodeDetails');
+      if (detailsEl) detailsEl.style.display = 'none';
+      renderGraphCanvas();
+    }
+
+    function onGraphSearch(query) {
+      graphFilterQuery = (query || '').toLowerCase().trim();
+      renderGraphCanvas();
+    }
+
+    function focusGraphSymbol(symName) {
+      switchTab('graph');
+      graphFilterQuery = symName.split('.').pop().toLowerCase();
+      const input = document.getElementById('graphSearchInput');
+      if (input) input.value = graphFilterQuery;
+      renderGraphCanvas();
+    }
+
     function renderTopFanIn(nodes) {
       const tbody = document.getElementById('topFanInBody');
       tbody.innerHTML = '';
       if (!nodes || nodes.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="3" class="empty-state">No fan-in ranking data.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" class="empty-state">No architectural component ranking data.</td></tr>';
         return;
       }
       nodes.forEach(n => {
         const tr = document.createElement('tr');
+        tr.className = 'clickable-row';
+        tr.onclick = () => focusGraphSymbol(n.symbol);
+
+        const shortName = n.name || n.symbol.split('.').pop();
+        const kindBadge = n.kind === 'class' ? 'badge-critical' : (n.kind === 'module' ? 'badge-medium' : 'badge-low');
+        const locHtml = n.file_path ?
+          `<span style="color: var(--text-muted); font-size: 11px;">${n.file_path}:${n.line_number || 1}</span>
+           <a href="#" title="Open in VS Code" class="tag" style="margin-left: 6px; text-decoration: none; color: var(--cyan); border-color: rgba(6,182,212,0.4);" onclick="openVSCode('${n.file_path}', ${n.line_number || 1}); event.stopPropagation(); return false;">VS Code</a>`
+          : '<span style="color: var(--text-dim); font-size: 11px;">internal</span>';
+
         tr.innerHTML = `
-          <td><code style="color: var(--cyan);">${n.symbol}</code></td>
-          <td><strong style="color: var(--amber);">${n.fan_in}</strong></td>
-          <td>${n.fan_out}</td>
+          <td><strong style="color: #fff;">${shortName}</strong><div style="font-size: 11px; color: var(--cyan); margin-top: 2px;">${n.symbol}</div></td>
+          <td><span class="badge ${kindBadge}">${n.kind || 'function'}</span></td>
+          <td>${locHtml}</td>
+          <td><strong style="color: var(--emerald); font-size: 14px;">${n.fan_in}</strong></td>
+          <td><strong style="color: var(--amber); font-size: 14px;">${n.fan_out}</strong></td>
         `;
         tbody.appendChild(tr);
       });
+    }
+
+    function drawDirectedArrow(ctx, fromX, fromY, toX, toY, color, width, targetRadius) {
+      const angle = Math.atan2(toY - fromY, toX - fromX);
+      const startX = fromX + Math.cos(angle) * 16;
+      const startY = fromY + Math.sin(angle) * 16;
+      const endX = toX - Math.cos(angle) * (targetRadius + 5);
+      const endY = toY - Math.sin(angle) * (targetRadius + 5);
+
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+
+      // Sharp Arrowhead
+      const headLen = 8;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(endX, endY);
+      ctx.lineTo(endX - headLen * Math.cos(angle - Math.PI / 6), endY - headLen * Math.sin(angle - Math.PI / 6));
+      ctx.lineTo(endX - headLen * Math.cos(angle + Math.PI / 6), endY - headLen * Math.sin(angle + Math.PI / 6));
+      ctx.closePath();
+      ctx.fill();
     }
 
     function renderGraphCanvas() {
@@ -1452,85 +1564,365 @@
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
       const width = canvas.width = canvas.parentElement.clientWidth || 1000;
-      const height = canvas.height = 440;
+      const height = canvas.height = 460;
       ctx.clearRect(0, 0, width, height);
 
-      const topNodes = (currentAnalysis && currentAnalysis.graph && currentAnalysis.graph.top_fan_in_nodes) || [];
-      const centerX = width / 2;
-      const centerY = height / 2;
-
-      if (!topNodes || topNodes.length === 0) {
+      const graphData = currentAnalysis && currentAnalysis.graph;
+      if (!graphData) {
         ctx.fillStyle = '#64748b';
         ctx.font = '14px -apple-system, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('No graph data available. Run analysis first.', centerX, centerY);
+        ctx.fillText('No graph data available. Run analysis first.', width / 2, height / 2);
         return;
       }
 
-      const count = Math.min(topNodes.length, 12);
-      const radius = Math.min(width, height) * 0.35;
-      const points = [];
+      graphRenderPoints = [];
+      graphRenderEdges = [];
 
-      // Center Root Node
-      const rootNode = topNodes[0];
-      points.push({
-        id: rootNode.symbol.split('.').pop(),
-        fullName: rootNode.symbol,
-        x: centerX,
-        y: centerY,
-        r: 22,
-        color: '#06b6d4',
-        fanIn: rootNode.fan_in
+      if (graphMode === 'modules') {
+        renderModuleGraphView(ctx, width, height, graphData);
+      } else {
+        renderCallGraphView(ctx, width, height, graphData);
+      }
+    }
+
+    function renderCallGraphView(ctx, width, height, graphData) {
+      const rawNodes = graphData.nodes || graphData.top_fan_in_nodes || [];
+      const rawEdges = graphData.edges || [];
+      const centerX = width / 2;
+      const centerY = height / 2;
+
+      let displayNodes = rawNodes.slice(0, 16);
+      if (displayNodes.length === 0) {
+        ctx.fillStyle = '#64748b';
+        ctx.font = '14px -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('No internal symbol call data found.', centerX, centerY);
+        return;
+      }
+
+      // Orbital layout around center
+      const count = displayNodes.length;
+      const rx = Math.min(width * 0.40, 380);
+      const ry = Math.min(height * 0.38, 170);
+
+      const nodeMap = {};
+      displayNodes.forEach((n, i) => {
+        let x, y;
+        if (i === 0 && count > 4) {
+          x = centerX;
+          y = centerY;
+        } else {
+          const angle = ((i - 1) * (2 * Math.PI) / Math.max(1, count - 1)) - (Math.PI / 2);
+          x = centerX + Math.cos(angle) * rx;
+          y = centerY + Math.sin(angle) * ry;
+        }
+
+        const isMatch = !graphFilterQuery || n.symbol.toLowerCase().includes(graphFilterQuery) || (n.name && n.name.toLowerCase().includes(graphFilterQuery));
+        const shortName = n.name || n.symbol.split('.').pop();
+        const baseColor = n.kind === 'class' ? '#8b5cf6' : (n.is_internal ? '#10b981' : '#06b6d4');
+        const radius = Math.max(14, Math.min(24, 12 + Math.sqrt(n.fan_in || 1) * 3));
+
+        const pt = {
+          id: n.symbol,
+          shortName: shortName,
+          fullName: n.symbol,
+          kind: n.kind || 'function',
+          file_path: n.file_path || '',
+          line_number: n.line_number || 1,
+          x: x,
+          y: y,
+          r: radius,
+          color: baseColor,
+          fanIn: n.fan_in || 0,
+          fanOut: n.fan_out || 0,
+          isMatch: isMatch
+        };
+        graphRenderPoints.push(pt);
+        nodeMap[n.symbol] = pt;
       });
 
-      // Satellite Nodes around perimeter
-      for (let i = 1; i < count; i++) {
-        const angle = (i - 1) * ((2 * Math.PI) / (count - 1));
-        const n = topNodes[i];
-        const shortName = n.symbol.split('.').pop();
-        const r = Math.max(12, Math.min(18, 10 + n.fan_in * 2));
-        const color = n.fan_in >= 4 ? '#8b5cf6' : n.fan_in >= 2 ? '#3b82f6' : '#10b981';
-        points.push({
-          id: shortName,
-          fullName: n.symbol,
-          x: centerX + Math.cos(angle) * radius,
-          y: centerY + Math.sin(angle) * radius,
-          r: r,
-          color: color,
-          fanIn: n.fan_in
-        });
+      // Filter and position edges
+      rawEdges.forEach(e => {
+        const p1 = nodeMap[e.source];
+        const p2 = nodeMap[e.target];
+        if (p1 && p2 && p1 !== p2) {
+          graphRenderEdges.push({ source: p1, target: p2, type: e.type || 'calls' });
+        }
+      });
+
+      // If very few explicit edges between top nodes, connect central hub to prominent callees
+      if (graphRenderEdges.length < 3 && graphRenderPoints.length > 1) {
+        const centerPt = graphRenderPoints[0];
+        for (let i = 1; i < graphRenderPoints.length; i++) {
+          const other = graphRenderPoints[i];
+          if (centerPt.fanIn >= other.fanIn) {
+            graphRenderEdges.push({ source: other, target: centerPt, type: 'calls' });
+          } else {
+            graphRenderEdges.push({ source: centerPt, target: other, type: 'calls' });
+          }
+        }
       }
 
-      // Draw connection lines to center hub
-      ctx.strokeStyle = 'rgba(6, 182, 212, 0.25)';
-      ctx.lineWidth = 1.5;
-      for (let i = 1; i < points.length; i++) {
+      // Draw Edges
+      graphRenderEdges.forEach(edge => {
+        let isHighlighted = false;
+        let edgeColor = 'rgba(148, 163, 184, 0.2)';
+        let edgeWidth = 1.2;
+
+        if (hoveredGraphNode) {
+          if (edge.source === hoveredGraphNode) {
+            isHighlighted = true;
+            edgeColor = '#f59e0b'; // Amber outgoing callee
+            edgeWidth = 2.4;
+          } else if (edge.target === hoveredGraphNode) {
+            isHighlighted = true;
+            edgeColor = '#10b981'; // Emerald incoming caller
+            edgeWidth = 2.4;
+          } else {
+            edgeColor = 'rgba(148, 163, 184, 0.05)';
+          }
+        } else if (graphFilterQuery) {
+          if (edge.source.isMatch && edge.target.isMatch) {
+            edgeColor = 'rgba(6, 182, 212, 0.6)';
+            edgeWidth = 2.0;
+          } else {
+            edgeColor = 'rgba(148, 163, 184, 0.06)';
+          }
+        }
+
+        drawDirectedArrow(ctx, edge.source.x, edge.source.y, edge.target.x, edge.target.y, edgeColor, edgeWidth, edge.target.r);
+      });
+
+      // Draw Nodes
+      graphRenderPoints.forEach(p => {
+        const isHovered = (p === hoveredGraphNode);
+        const isSelected = (p === selectedGraphNode);
+        let alpha = 1.0;
+
+        if (hoveredGraphNode && !isHovered) {
+          const isConnected = graphRenderEdges.some(e => (e.source === hoveredGraphNode && e.target === p) || (e.target === hoveredGraphNode && e.source === p));
+          if (!isConnected) alpha = 0.25;
+        } else if (graphFilterQuery && !p.isMatch) {
+          alpha = 0.2;
+        }
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+
+        // Outer glow
         ctx.beginPath();
-        ctx.moveTo(points[0].x, points[0].y);
-        ctx.lineTo(points[i].x, points[i].y);
-        ctx.stroke();
+        ctx.arc(p.x, p.y, p.r + (isHovered || isSelected ? 5 : 0), 0, Math.PI * 2);
+        ctx.fillStyle = p.color;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = (isHovered || isSelected ? 18 : 8);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+
+        // Inner circle
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r - 2, 0, Math.PI * 2);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+
+        // Node center dot
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+        ctx.fillStyle = p.color;
+        ctx.fill();
+
+        // Text labels
+        ctx.fillStyle = isHovered ? '#38bdf8' : '#ffffff';
+        ctx.font = isHovered || isSelected ? 'bold 12px -apple-system, sans-serif' : '11px -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(p.shortName, p.x, p.y + p.r + 14);
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '10px monospace';
+        ctx.fillText(`in:${p.fanIn} out:${p.fanOut}`, p.x, p.y + p.r + 26);
+
+        ctx.restore();
+      });
+    }
+
+    function renderModuleGraphView(ctx, width, height, graphData) {
+      const modNodes = graphData.module_nodes || [];
+      const modEdges = graphData.module_edges || [];
+      const centerX = width / 2;
+      const centerY = height / 2;
+
+      if (modNodes.length === 0) {
+        ctx.fillStyle = '#64748b';
+        ctx.font = '14px -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('No module package dependencies mapped.', centerX, centerY);
+        return;
       }
 
-      // Draw nodes
-      points.forEach(p => {
+      const count = Math.min(modNodes.length, 12);
+      const rx = Math.min(width * 0.38, 360);
+      const ry = Math.min(height * 0.36, 160);
+      const nodeMap = {};
+
+      for (let i = 0; i < count; i++) {
+        const m = modNodes[i];
+        const angle = (i * (2 * Math.PI) / count) - (Math.PI / 2);
+        const x = centerX + Math.cos(angle) * rx;
+        const y = centerY + Math.sin(angle) * ry;
+        const radius = Math.max(16, Math.min(26, 14 + Math.sqrt(m.count || 1) * 2));
+
+        const pt = {
+          id: m.name,
+          shortName: m.name,
+          fullName: `module: ${m.name}`,
+          kind: 'module',
+          file_path: '',
+          line_number: 1,
+          x: x,
+          y: y,
+          r: radius,
+          color: '#06b6d4',
+          fanIn: m.count || 0,
+          fanOut: 0,
+          isMatch: !graphFilterQuery || m.name.toLowerCase().includes(graphFilterQuery)
+        };
+        graphRenderPoints.push(pt);
+        nodeMap[m.name] = pt;
+      }
+
+      modEdges.forEach(e => {
+        const p1 = nodeMap[e.source];
+        const p2 = nodeMap[e.target];
+        if (p1 && p2 && p1 !== p2) {
+          graphRenderEdges.push({ source: p1, target: p2, type: 'imports' });
+        }
+      });
+
+      // Draw Module Edges
+      graphRenderEdges.forEach(edge => {
+        let edgeColor = 'rgba(6, 182, 212, 0.25)';
+        let edgeWidth = 1.4;
+        if (hoveredGraphNode) {
+          if (edge.source === hoveredGraphNode) {
+            edgeColor = '#f59e0b';
+            edgeWidth = 2.5;
+          } else if (edge.target === hoveredGraphNode) {
+            edgeColor = '#10b981';
+            edgeWidth = 2.5;
+          } else {
+            edgeColor = 'rgba(148, 163, 184, 0.05)';
+          }
+        }
+        drawDirectedArrow(ctx, edge.source.x, edge.source.y, edge.target.x, edge.target.y, edgeColor, edgeWidth, edge.target.r);
+      });
+
+      // Draw Module Nodes
+      graphRenderPoints.forEach(p => {
+        const isHovered = (p === hoveredGraphNode);
+        ctx.save();
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         ctx.fillStyle = p.color;
         ctx.shadowColor = p.color;
-        ctx.shadowBlur = 12;
+        ctx.shadowBlur = isHovered ? 16 : 8;
         ctx.fill();
         ctx.shadowBlur = 0;
 
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 11px -apple-system, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(p.id, p.x, p.y + p.r + 14);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r - 3, 0, Math.PI * 2);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
 
-        ctx.fillStyle = '#94a3b8';
-        ctx.font = '9px monospace';
-        ctx.fillText(`in: ${p.fanIn}`, p.x, p.y + p.r + 26);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 12px -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(p.shortName, p.x, p.y + p.r + 14);
+        ctx.restore();
       });
     }
+
+    // Attach Interactive Canvas Mouse Events
+    window.addEventListener('DOMContentLoaded', () => {
+      const canvasEl = document.getElementById('graphCanvas');
+      const tooltipEl = document.getElementById('graphTooltip');
+
+      if (canvasEl) {
+        canvasEl.addEventListener('mousemove', (e) => {
+          const rect = canvasEl.getBoundingClientRect();
+          const mx = e.clientX - rect.left;
+          const my = e.clientY - rect.top;
+
+          let found = null;
+          for (const pt of graphRenderPoints) {
+            const dist = Math.hypot(pt.x - mx, pt.y - my);
+            if (dist <= pt.r + 4) {
+              found = pt;
+              break;
+            }
+          }
+
+          if (found !== hoveredGraphNode) {
+            hoveredGraphNode = found;
+            if (found) {
+              canvasEl.style.cursor = 'pointer';
+              if (tooltipEl) {
+                tooltipEl.style.display = 'block';
+                tooltipEl.style.left = `${Math.min(rect.width - 220, mx + 15)}px`;
+                tooltipEl.style.top = `${Math.max(10, my - 30)}px`;
+                tooltipEl.innerHTML = `
+                  <div style="font-weight: bold; color: ${found.color};">${found.shortName} <span class="tag" style="margin-left: 4px;">${found.kind}</span></div>
+                  <div style="color: var(--text-dim); font-size: 11px; margin-top: 3px;">${found.fullName}</div>
+                  ${found.file_path ? `<div style="color: var(--cyan); font-size: 11px; margin-top: 2px;">${found.file_path}:${found.line_number}</div>` : ''}
+                  <div style="margin-top: 5px; font-size: 11px; display: flex; gap: 8px;">
+                    <span style="color: var(--emerald);">Incoming: ${found.fanIn}</span>
+                    <span style="color: var(--amber);">Outgoing: ${found.fanOut}</span>
+                  </div>
+                `;
+              }
+            } else {
+              canvasEl.style.cursor = 'grab';
+              if (tooltipEl) tooltipEl.style.display = 'none';
+            }
+            renderGraphCanvas();
+          }
+        });
+
+        canvasEl.addEventListener('mouseleave', () => {
+          if (hoveredGraphNode) {
+            hoveredGraphNode = null;
+            if (tooltipEl) tooltipEl.style.display = 'none';
+            renderGraphCanvas();
+          }
+        });
+
+        canvasEl.addEventListener('click', (e) => {
+          if (hoveredGraphNode) {
+            selectedGraphNode = hoveredGraphNode;
+            const detailsEl = document.getElementById('graphNodeDetails');
+            if (detailsEl) {
+              detailsEl.style.display = 'flex';
+              document.getElementById('gnName').textContent = selectedGraphNode.fullName;
+              document.getElementById('gnBadge').textContent = selectedGraphNode.kind.toUpperCase();
+              document.getElementById('gnLocation').textContent = selectedGraphNode.file_path ? `${selectedGraphNode.file_path}:${selectedGraphNode.line_number}` : 'Internal Symbol';
+              document.getElementById('gnCallers').textContent = selectedGraphNode.fanIn;
+              document.getElementById('gnCallees').textContent = selectedGraphNode.fanOut;
+              const vsBtn = document.getElementById('gnVSCodeBtn');
+              if (vsBtn) {
+                vsBtn.style.display = selectedGraphNode.file_path ? 'inline-block' : 'none';
+                vsBtn.onclick = () => openVSCode(selectedGraphNode.file_path, selectedGraphNode.line_number || 1);
+              }
+            }
+            renderGraphCanvas();
+          }
+        });
+
+        canvasEl.addEventListener('dblclick', (e) => {
+          if (hoveredGraphNode && hoveredGraphNode.file_path) {
+            openVSCode(hoveredGraphNode.file_path, hoveredGraphNode.line_number || 1);
+          }
+        });
+      }
+    });
 
     window.addEventListener('DOMContentLoaded', () => {
       if (window.pywebview) {

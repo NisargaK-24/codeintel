@@ -163,13 +163,10 @@ def create_app(repo_path: str = ".") -> FastAPI:
         }
 
         graph_summary = d["graph"].get_summary().model_dump()
+        graph_summary["cycles_count"] = graph_summary.get("cyclic_dependencies_count", 0)
         analyzer: GraphAnalyzer = d["graph_analyzer"]
-        call_nodes = list(analyzer.call_subgraph.nodes)
-        sorted_nodes = sorted(call_nodes, key=lambda n: analyzer.get_fan_in(n), reverse=True)[:10]
-        top_fan_in = [
-            {"symbol": sym, "fan_in": analyzer.get_fan_in(sym), "fan_out": analyzer.get_fan_out(sym)}
-            for sym in sorted_nodes
-        ]
+        top_fan_in = analyzer.get_top_central_hubs(code_index=index, limit=25)
+        visual_data = analyzer.get_visual_subgraph(code_index=index, max_nodes=25)
 
         return {
             "overview": overview,
@@ -177,7 +174,11 @@ def create_app(repo_path: str = ".") -> FastAPI:
             "quality": quality_rep.model_dump(),
             "graph": {
                 "summary": graph_summary,
-                "top_fan_in_nodes": top_fan_in
+                "top_fan_in_nodes": top_fan_in,
+                "nodes": visual_data["nodes"],
+                "edges": visual_data["edges"],
+                "module_nodes": visual_data.get("module_nodes", []),
+                "module_edges": visual_data.get("module_edges", [])
             },
             "risk": {
                 "available": bool(risk_sum),
@@ -242,17 +243,18 @@ def create_app(repo_path: str = ".") -> FastAPI:
     @app.get("/api/graph")
     def get_graph(path: Optional[str] = None):
         d = get_analysis_data(path)
-        summary = d["graph"].get_summary()
+        summary = d["graph"].get_summary().model_dump()
+        summary["cycles_count"] = summary.get("cyclic_dependencies_count", 0)
         analyzer: GraphAnalyzer = d["graph_analyzer"]
-        call_nodes = list(analyzer.call_subgraph.nodes)
-        sorted_nodes = sorted(call_nodes, key=lambda n: analyzer.get_fan_in(n), reverse=True)[:10]
-        top_fan_in = [
-            {"symbol": sym, "fan_in": analyzer.get_fan_in(sym), "fan_out": analyzer.get_fan_out(sym)}
-            for sym in sorted_nodes
-        ]
+        top_fan_in = analyzer.get_top_central_hubs(code_index=d["index"], limit=25)
+        visual_data = analyzer.get_visual_subgraph(code_index=d["index"], max_nodes=25)
         return {
-            "summary": summary.model_dump(),
-            "top_fan_in_nodes": top_fan_in
+            "summary": summary,
+            "top_fan_in_nodes": top_fan_in,
+            "nodes": visual_data["nodes"],
+            "edges": visual_data["edges"],
+            "module_nodes": visual_data.get("module_nodes", []),
+            "module_edges": visual_data.get("module_edges", [])
         }
 
     @app.get("/api/risk")

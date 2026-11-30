@@ -115,17 +115,8 @@ class AnalysisOrchestrator:
         graph_analyzer = GraphAnalyzer(dep_graph)
         graph_summary = dep_graph.get_summary()
 
-        # Top Fan-In Central Hubs
-        call_nodes = list(graph_analyzer.call_subgraph.nodes)
-        sorted_nodes = sorted(call_nodes, key=lambda n: graph_analyzer.get_fan_in(n), reverse=True)[:25]
-        top_fan_in = [
-            {
-                "symbol": sym,
-                "fan_in": graph_analyzer.get_fan_in(sym),
-                "fan_out": graph_analyzer.get_fan_out(sym)
-            }
-            for sym in sorted_nodes
-        ]
+        # Top Fan-In Central Hubs (Meaningful internal codebase architecture)
+        top_fan_in = graph_analyzer.get_top_central_hubs(code_index=code_index, limit=25)
 
         # -------------------------------------------------------------
         # STAGE 4: Zombie Code Detection (Dead Code Heuristics)
