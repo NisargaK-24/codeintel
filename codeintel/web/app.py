@@ -270,9 +270,16 @@ def create_app(repo_path: str = ".") -> FastAPI:
     @app.get("/api/open_vscode")
     def open_vscode(file_path: str, line: int = 1):
         import webbrowser
-        target = Path(file_path).resolve()
-        webbrowser.open(f"vscode://file/{target}:{line}")
-        return {"status": "ok", "target": str(target), "line": line}
+        try:
+            p = Path(file_path)
+            if not p.is_absolute():
+                p = root / p
+            target = p.resolve()
+            posix_path = target.as_posix()
+            webbrowser.open(f"vscode://file/{posix_path}:{line}")
+            return {"status": "ok", "target": str(target), "line": line}
+        except Exception as e:
+            return {"status": "error", "message": str(e)}
 
     @app.get("/api/export_report")
     def export_report_endpoint(path: Optional[str] = None):

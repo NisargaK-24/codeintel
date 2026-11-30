@@ -123,9 +123,18 @@ class DesktopBridgeApi:
     def open_in_vscode(self, file_path: str, line: int = 1) -> bool:
         """Open source file in VS Code at exact line."""
         import webbrowser
-        target = Path(file_path).resolve()
-        webbrowser.open(f"vscode://file/{target}:{line}")
-        return True
+        try:
+            p = Path(file_path)
+            if not p.is_absolute():
+                base = Path(self.target_path).resolve()
+                p = base / p
+            resolved = p.resolve()
+            posix_path = resolved.as_posix()
+            webbrowser.open(f"vscode://file/{posix_path}:{line}")
+            return True
+        except Exception as e:
+            print(f"[DesktopBridge] open_in_vscode error: {e}", file=sys.stderr)
+            return False
 
     def export_report(self, target_path: str) -> str:
         """Export standalone HTML report."""

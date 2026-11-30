@@ -1014,9 +1014,42 @@
       }
     }
 
-    function openVSCode(file = '', line = 1) {
-      const current = file || document.getElementById('repoInput').value.trim() || '.';
-      window.open(`vscode://file/${encodeURI(current)}:${line}`, '_blank');
+    function resolveAbsolutePath(file) {
+      if (!file) {
+        return (document.getElementById('repoInput').value.trim() || '.').replace(/\\/g, '/');
+      }
+      let f = file.replace(/\\/g, '/');
+      if (/^[a-zA-Z]:\//i.test(f)) {
+        return f;
+      }
+      const repo = (document.getElementById('repoInput').value.trim() || '.').replace(/\\/g, '/').replace(/\/+$/, '');
+      f = f.replace(/^\/+/, '');
+      return `${repo}/${f}`;
+    }
+
+    async function openVSCode(file = '', line = 1) {
+      const absPath = resolveAbsolutePath(file);
+
+      // 1. If running in pywebview desktop app, use bridge to open cleanly
+      if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.open_in_vscode === 'function') {
+        try {
+          await window.pywebview.api.open_in_vscode(absPath, line);
+          return;
+        } catch (e) {
+          console.warn('pywebview open_in_vscode error:', e);
+        }
+      }
+
+      // 2. Fallback to backend API
+      try {
+        const resp = await fetch(`/api/open_vscode?file_path=${encodeURIComponent(absPath)}&line=${line}`);
+        if (resp.ok) return;
+      } catch (e) {
+        // ignore
+      }
+
+      // 3. Fallback to browser protocol URL with full absolute path and drive letter
+      window.open(`vscode://file/${absPath}:${line}`, '_blank');
     }
 
     function openDrawerInVSCode() {
@@ -1143,7 +1176,7 @@
           <td><code style="color: var(--cyan);">${sym}</code></td>
           <td>
             <span style="color: var(--text-muted);">${file}</span>
-            <a href="vscode://file/${encodeURI(file)}:${c.line_number || 1}" title="Open in VS Code" class="tag" style="margin-left: 6px; text-decoration: none; color: var(--cyan); border-color: rgba(6,182,212,0.4);" onclick="event.stopPropagation()">VS Code</a>
+            <a href="#" title="Open in VS Code" class="tag" style="margin-left: 6px; text-decoration: none; color: var(--cyan); border-color: rgba(6,182,212,0.4);" onclick="openVSCode('${file}', ${c.line_number || 1}); event.stopPropagation(); return false;">VS Code</a>
           </td>
           <td>${reasons || 'Unreferenced in codebase'}</td>
         `;
@@ -1173,7 +1206,7 @@
           <td><code class="tag">${iss.rule_id}</code></td>
           <td>
             <span style="color: var(--cyan);">${iss.file}</span>:<span style="color: var(--text-muted);">${iss.line}</span>
-            <a href="vscode://file/${encodeURI(iss.file)}:${iss.line || 1}" title="Open in VS Code" class="tag" style="margin-left: 6px; text-decoration: none; color: var(--cyan); border-color: rgba(6,182,212,0.4);" onclick="event.stopPropagation()">VS Code</a>
+            <a href="#" title="Open in VS Code" class="tag" style="margin-left: 6px; text-decoration: none; color: var(--cyan); border-color: rgba(6,182,212,0.4);" onclick="openVSCode('${iss.file}', ${iss.line || 1}); event.stopPropagation(); return false;">VS Code</a>
           </td>
           <td>${iss.message}</td>
         `;
