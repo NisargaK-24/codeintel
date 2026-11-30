@@ -17,6 +17,7 @@ from codeintel.parser.analyzer import CodeAnalyzer
 from codeintel.quality.analyzer import QualityAnalyzer
 from codeintel.scanner.scanner import RepositoryScanner
 from codeintel.zombie.detector import ZombieDetector
+from codeintel.models.risk import RiskTier
 from codeintel.ml.risk_model import CommitRiskModel
 from codeintel.risk.engine import CommitRiskEngine
 from codeintel.web.app import run_server
@@ -678,19 +679,14 @@ def risk_cmd(
     path: str = typer.Argument(".", help="Path to repository directory to analyze commit risk"),
     commit_hash: Optional[str] = typer.Option(None, "--commit", "-c", help="Specific commit hash to evaluate (defaults to recent commits)"),
     limit: int = typer.Option(5, "--limit", "-l", help="Number of recent commits to analyze"),
+    working_tree: bool = typer.Option(False, "--working-tree", "-w", help="Evaluate active uncommitted working tree changes"),
+    pre_commit: bool = typer.Option(False, "--pre-commit", help="Run pre-commit flight check gate; exit with code 1 if risk is HIGH or CRITICAL"),
+    max_risk: Optional[float] = typer.Option(None, "--max-risk", help="Maximum acceptable risk score (0-100) before gating failure"),
     json_output: bool = typer.Option(False, "--json", help="Output results in JSON format")
 ):
     """Predictive commit risk analysis combining software metrics and local Random Forest ML."""
     target = Path(path).resolve()
     git_repo = GitRepository(target)
-    if not git_repo.is_git:
-        console.print(f"[bold red]Error:[/bold red] '{target}' is not a valid Git repository.")
-        raise typer.Exit(code=1)
-
-    git_state = git_repo.get_repository_state(limit_history=max(limit, 10))
-    if not git_state.commits:
-        console.print("[yellow]No commits found in repository history.[/yellow]")
-        raise typer.Exit()
 
     # Build code index & graph for impact calculation
     scanner = RepositoryScanner()
@@ -705,27 +701,106 @@ def risk_cmd(
     quality_analyzer = QualityAnalyzer()
     quality_report = quality_analyzer.analyze(code_index, target)
 
-    # Train local ML model on commit history
-    ml_model = CommitRiskModel()
-    if len(git_state.commits) >= 2:
-        ml_model.train_on_commits(git_state.commits)
-
-    risk_engine = CommitRiskEngine(ml_model)
-
-    commits_to_evaluate = git_state.commits[:limit]
-    if commit_hash:
-        filtered = [c for c in git_state.commits if c.hash.startswith(commit_hash)]
-        if not filtered:
-            console.print(f"[bold red]Commit not found:[/bold red] '{commit_hash}'")
+    # Check for working-tree / pre-commit mode
+    if pre_commit or working_tree:
+        if not git_repo.is_git:
+            console.print(f"[bold red]Error:[/bold red] Pre-commit flight check requires a Git repository ('{target}' has no .git).")
             raise typer.Exit(code=1)
-        commits_to_evaluate = filtered
 
-    summary = risk_engine.evaluate_repository_commits(
-        commits_to_evaluate,
-        impact_analyzer=impact_analyzer,
-        code_index=code_index,
-        quality_report=quality_report
-    )
+        wt_commit = git_repo.get_working_tree_diff()
+        if not wt_commit:
+            if json_output:
+                typer.echo(json.dumps({"status": "clean", "message": "Working tree is clean. No uncommitted modifications."}))
+            else:
+                console.print(Panel(
+                    "[bold green]✔ Working tree is completely clean.[/bold green]\n"
+                    "No uncommitted staged or unstaged modifications detected. Ready to commit.",
+                    title="[bold green]⚡ Pre-Commit Flight Check: PASSED[/bold green]",
+                    border_style="green"
+                ))
+            raise typer.Exit(code=0)
+
+        risk_engine = CommitRiskEngine()
+        wt_report = risk_engine.evaluate_working_tree(
+            working_tree_commit=wt_commit,
+            impact_analyzer=impact_analyzer,
+            code_index=code_index,
+            quality_report=quality_report
+        )
+
+        if json_output:
+            typer.echo(wt_report.model_dump_json(indent=2))
+        else:
+            is_blocked = (wt_report.risk_score > max_risk) if (max_risk is not None) else (wt_report.risk_tier in (RiskTier.HIGH, RiskTier.CRITICAL))
+            gate_status = "[bold red]BLOCKED[/bold red]" if is_blocked else "[bold green]PASSED[/bold green]"
+            panel_style = "red" if is_blocked else "green"
+
+            factors_str = "\n".join(f"  • [{f.category}] {f.description} (+{f.score_contribution} pts)" for f in wt_report.top_risk_factors)
+            remed_str = "\n".join(f"  [{'red' if is_blocked else 'green'}]✔[/{'red' if is_blocked else 'green'}] {step}" for step in wt_report.remediation_checklist)
+            syms_str = ", ".join(wt_report.affected_symbols[:8]) if wt_report.affected_symbols else "None"
+
+            console.print(Panel(
+                f"[bold]Flight Check Gate:[/bold] {gate_status}\n"
+                f"[bold]Risk Score:[/bold] [{panel_style}]{wt_report.risk_score:.1f} / 100 ({wt_report.risk_tier.value})[/{panel_style}]\n"
+                f"[bold]Files Modified:[/bold] {wt_report.files_changed} files (+{wt_commit.lines_added} / -{wt_commit.lines_deleted} lines)\n"
+                f"[bold]Blast Radius (Callers):[/bold] [bold cyan]{wt_report.blast_radius}[/bold cyan]\n"
+                f"[bold]Defect Probability:[/bold] [bold]{(wt_report.ml_defect_probability or 0) * 100:.1f}%[/bold]\n"
+                f"[bold]Affected Symbols:[/bold] [dim]{syms_str}[/dim]\n\n"
+                f"[bold]Risk Factors:[/bold]\n{factors_str or '  • Normal churn'}\n\n"
+                f"[bold]Remediation Checklist:[/bold]\n{remed_str}",
+                title=f"[bold {panel_style}]⚡ Pre-Commit Working Tree Flight Check[/bold {panel_style}]",
+                border_style=panel_style
+            ))
+
+        if pre_commit:
+            is_blocked = (wt_report.risk_score > max_risk) if (max_risk is not None) else (wt_report.risk_tier in (RiskTier.HIGH, RiskTier.CRITICAL))
+            if is_blocked:
+                console.print(f"\n[bold red]✖ Pre-commit gate failed:[/bold red] Risk score {wt_report.risk_score:.1f} ({wt_report.risk_tier.value}) exceeds safety threshold.")
+                raise typer.Exit(code=1)
+            else:
+                console.print(f"\n[bold green]✔ Pre-commit gate passed:[/bold green] Safe to commit.")
+                raise typer.Exit(code=0)
+        return
+
+    # Standard historical or baseline evaluation
+    if not git_repo.is_git:
+        console.print(f"[yellow]Target directory is not a Git repository. Generating codebase baseline risk snapshot...[/yellow]")
+        baseline_commit = GitRepository.create_baseline_pseudo_commit(scan_res)
+        risk_engine = CommitRiskEngine()
+        summary = risk_engine.evaluate_repository_commits(
+            commits=[],
+            impact_analyzer=impact_analyzer,
+            code_index=code_index,
+            quality_report=quality_report,
+            working_tree_commit=baseline_commit,
+            is_git_repository=False
+        )
+    else:
+        git_state = git_repo.get_repository_state(limit_history=max(limit, 10))
+        wt_commit = git_repo.get_working_tree_diff()
+
+        commits = git_state.commits if git_state else []
+        ml_model = CommitRiskModel()
+        if len(commits) >= 5:
+            ml_model.train_on_commits(commits)
+        risk_engine = CommitRiskEngine(ml_model)
+
+        commits_to_evaluate = commits[:limit]
+        if commit_hash:
+            filtered = [c for c in commits if c.hash.startswith(commit_hash)]
+            if not filtered:
+                console.print(f"[bold red]Commit not found:[/bold red] '{commit_hash}'")
+                raise typer.Exit(code=1)
+            commits_to_evaluate = filtered
+
+        summary = risk_engine.evaluate_repository_commits(
+            commits=commits_to_evaluate,
+            impact_analyzer=impact_analyzer,
+            code_index=code_index,
+            quality_report=quality_report,
+            working_tree_commit=wt_commit,
+            is_git_repository=True
+        )
 
     if json_output:
         typer.echo(summary.model_dump_json(indent=2))
@@ -737,7 +812,8 @@ def risk_cmd(
         f"[bold]Commits Evaluated:[/bold] {summary.total_commits_evaluated}\n"
         f"[bold]Average Commit Risk Score:[/bold] [bold cyan]{summary.average_risk_score} / 100[/bold cyan]\n"
         f"[bold]High / Critical Risk Commits:[/bold] [bold red]{summary.high_risk_commits_count + summary.critical_risk_commits_count}[/bold red]\n"
-        f"[bold]ML Model Status:[/bold] [bold green]Active (Local Random Forest - Zero LLMs)[/bold green]",
+        f"[bold]Working Tree Status:[/bold] {'[bold yellow]Uncommitted Changes Active[/bold yellow]' if summary.working_tree_risk else '[green]Clean[/green]'}\n"
+        f"[bold]ML Model Status:[/bold] [bold green]Active ({'Random Forest & JIT-DP' if summary.is_git_repository else 'Empirical JIT-DP'})[/bold green]",
         title="[bold red]Predictive Commit Risk Summary[/bold red]",
         border_style="red"
     ))
@@ -751,16 +827,22 @@ def risk_cmd(
     table.add_column("Blast Radius", justify="right")
     table.add_column("Key Risk Factors", style="yellow")
 
-    for rep in summary.commits:
-        tier_style = "bold red" if rep.risk_tier == "CRITICAL" else "red" if rep.risk_tier == "HIGH" else "yellow" if rep.risk_tier == "MEDIUM" else "green"
+    all_table_reports = []
+    if summary.working_tree_risk:
+        all_table_reports.append(summary.working_tree_risk)
+    all_table_reports.extend(summary.commits)
+
+    for rep in all_table_reports:
+        tier_style = "bold red" if rep.risk_tier == RiskTier.CRITICAL else "red" if rep.risk_tier == RiskTier.HIGH else "yellow" if rep.risk_tier == RiskTier.MEDIUM else "green"
         tier_str = f"[{tier_style}]{rep.risk_tier.value}[/{tier_style}]"
         prob_str = f"{rep.ml_defect_probability * 100:.1f}%" if rep.ml_defect_probability is not None else "N/A"
-        blast_str = str(rep.blast_radius_metrics.get("blast_radius", 0))
+        blast_str = str(rep.blast_radius)
 
         factors_str = "; ".join(f.name for f in rep.top_risk_factors) if rep.top_risk_factors else "Normal churn"
+        hash_title = f"[bold]{rep.commit_hash}[/bold]" if rep.is_working_tree else rep.commit_hash[:8]
 
         table.add_row(
-            f"{rep.commit_hash[:8]}\n[dim]{rep.commit_message[:35]}[/dim]",
+            f"{hash_title}\n[dim]{rep.commit_message[:35]}[/dim]",
             rep.author[:16],
             f"{rep.risk_score:.1f}",
             tier_str,

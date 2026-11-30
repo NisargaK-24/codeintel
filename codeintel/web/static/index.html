@@ -485,7 +485,7 @@
         <button class="nav-item" onclick="switchTab('zombies')"><span class="icon">🧟</span> Zombie Code <span class="badge-count" id="zombieBadge">0</span></button>
         <button class="nav-item" onclick="switchTab('quality')"><span class="icon">🛡️</span> Code Quality <span class="badge-count" id="qualityBadge">0</span></button>
         <button class="nav-item" onclick="switchTab('graph')"><span class="icon">🕸️</span> Dependency Graph</button>
-        <button class="nav-item" onclick="switchTab('risk')"><span class="icon">⚡</span> Predictive Risk (ML)</button>
+        <button class="nav-item" onclick="switchTab('risk')"><span class="icon">⚡</span> Predictive Risk (ML) <span class="badge-count" id="riskBadge">--</span></button>
       </nav>
 
       <div class="sidebar-status">
@@ -675,11 +675,51 @@
             <div class="metric-box"><span class="mb-label">Commits Evaluated</span><span class="mb-val" id="riskTotalCommits">--</span></div>
             <div class="metric-box"><span class="mb-label">Avg Risk Score</span><span class="mb-val" id="riskAvgScore">--</span></div>
             <div class="metric-box"><span class="mb-label">High / Critical Commits</span><span class="mb-val text-rose" id="riskHighCommits">--</span></div>
-            <div class="metric-box"><span class="mb-label">ML Model Status</span><span class="mb-val text-cyan">Random Forest (No-LLM)</span></div>
+            <div class="metric-box"><span class="mb-label">ML Model Status</span><span class="mb-val text-cyan" id="riskModelStatus">Random Forest & JIT-DP</span></div>
           </div>
         </div>
 
-        <div class="glass-card" style="margin-top: 24px;">
+        <!-- PRE-COMMIT WORKING TREE FLIGHT CHECK -->
+        <div id="workingTreeRiskCard" class="glass-card" style="margin-top: 20px; border-left: 4px solid var(--cyan);">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <span style="font-size: 22px;">⚡</span>
+              <div>
+                <h3 id="wtCardTitle" style="margin: 0; font-size: 16px; color: #fff;">Pre-Commit Working Tree Flight Check</h3>
+                <p id="wtCardSubtitle" style="margin: 3px 0 0; font-size: 12px; color: var(--text-dim);">Real-time defect risk analysis of active uncommitted changes</p>
+              </div>
+            </div>
+            <div id="wtStatusBadge"><span class="badge badge-low">CLEAN (HEAD)</span></div>
+          </div>
+          <div id="wtDetailsContainer" style="margin-top: 14px; display: none;">
+            <div class="metrics-grid" style="grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); margin-bottom: 14px;">
+              <div class="metric-box"><span class="mb-label">Risk Score</span><span class="mb-val" id="wtScore">--</span></div>
+              <div class="metric-box"><span class="mb-label">Risk Tier</span><span class="mb-val" id="wtTier">--</span></div>
+              <div class="metric-box"><span class="mb-label">Files Modified</span><span class="mb-val" id="wtFiles">--</span></div>
+              <div class="metric-box"><span class="mb-label">Blast Radius (Callers)</span><span class="mb-val text-cyan" id="wtBlast">--</span></div>
+              <div class="metric-box"><span class="mb-label">Defect Probability</span><span class="mb-val" id="wtDefectProb">--</span></div>
+            </div>
+            <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid var(--card-border); border-radius: 8px; padding: 12px; margin-top: 10px;">
+              <h4 style="margin: 0 0 8px; font-size: 13px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px;">Remediation & Testing Checklist</h4>
+              <ul id="wtChecklist" style="margin: 0; padding-left: 18px; color: var(--text-color); font-size: 13px; line-height: 1.6;">
+                <li>No uncommitted changes detected. Working tree matches HEAD.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="filter-toolbar" style="margin-top: 24px;">
+          <input type="text" class="search-box" id="riskSearchInput" placeholder="Filter commits by hash, author, or message..." oninput="applyRiskFilters()">
+          <div class="filter-pill-group">
+            <button class="pill active" onclick="setRiskFilter('all', this)">All</button>
+            <button class="pill" onclick="setRiskFilter('CRITICAL', this)">Critical</button>
+            <button class="pill" onclick="setRiskFilter('HIGH', this)">High</button>
+            <button class="pill" onclick="setRiskFilter('MEDIUM', this)">Medium</button>
+            <button class="pill" onclick="setRiskFilter('LOW', this)">Low</button>
+          </div>
+        </div>
+
+        <div class="glass-card">
           <h2 class="section-title">Commit Defect Risk Breakdown</h2>
           <div class="table-container">
             <table>
@@ -852,7 +892,12 @@
       document.getElementById('countCalls').textContent = (overview.calls_count || 0).toLocaleString();
       document.getElementById('avgComplexity').textContent = overview.average_complexity || '1.8';
       document.getElementById('countGraph').textContent = graph.summary ? `${graph.summary.total_nodes} / ${graph.summary.total_edges}` : '--';
-      document.getElementById('avgRisk').textContent = risk.data && risk.data.average_risk_score ? `${risk.data.average_risk_score}/100` : '--';
+      const riskVal = risk && risk.data && risk.data.average_risk_score !== undefined ? `${Number(risk.data.average_risk_score).toFixed(1)}/100` : '--';
+      document.getElementById('avgRisk').textContent = riskVal;
+      const riskCommits = (risk && risk.data && risk.data.commits) || [];
+      const riskCount = risk && risk.data && risk.data.high_risk_commits_count !== undefined ? (risk.data.high_risk_commits_count + (risk.data.critical_risk_commits_count || 0)) : (riskCommits.length || (risk && risk.data && risk.data.working_tree_risk ? 1 : 0));
+      const riskBadgeEl = document.getElementById('riskBadge');
+      if (riskBadgeEl) riskBadgeEl.textContent = riskCount;
 
       renderLanguages(overview.languages || {}, overview.total_files || 1);
       renderZombiesTable(zombieCandidates);
@@ -1123,28 +1168,51 @@
 
     function inspectRisk(hash) {
       if (!currentAnalysis || !currentAnalysis.risk) return;
-      const commits = (currentAnalysis.risk.data && currentAnalysis.risk.data.commits) || currentAnalysis.risk.commits || [];
-      const c = commits.find(item => item.commit_hash === hash);
+      const data = currentAnalysis.risk.data || currentAnalysis.risk;
+      const commits = data.commits || data.commit_reports || [];
+      let c = commits.find(item => item.commit_hash === hash);
+      if (!c && data.working_tree_risk && (hash === data.working_tree_risk.commit_hash || hash === 'WORKING_TREE' || hash === 'BASELINE')) {
+        c = data.working_tree_risk;
+      }
       if (!c) return;
 
-      activeDrawerTarget = { file: '', line: 1 };
+      activeDrawerTarget = { file: (c.affected_symbols && c.affected_symbols[0]) || '', line: 1 };
+      const isCritical = c.risk_tier === 'CRITICAL' || c.risk_tier === 'HIGH';
       document.getElementById('drawerBadge').textContent = `RISK TIER: ${c.risk_tier} (${Number(c.risk_score).toFixed(1)}/100)`;
-      document.getElementById('drawerBadge').className = `badge ${c.risk_tier === 'CRITICAL' || c.risk_tier === 'HIGH' ? 'badge-critical' : 'badge-medium'}`;
-      document.getElementById('drawerTitle').textContent = `Commit: ${c.commit_hash.slice(0, 8)} — ${c.author || 'Author'}`;
+      document.getElementById('drawerBadge').className = `badge ${isCritical ? 'badge-critical' : (c.risk_tier === 'MEDIUM' ? 'badge-medium' : 'badge-low')}`;
+      
+      const titlePrefix = c.is_working_tree ? (c.commit_hash === 'BASELINE' ? 'Snapshot: Base Codebase' : 'Flight Check: Working Tree') : `Commit: ${c.commit_hash.slice(0, 8)}`;
+      document.getElementById('drawerTitle').textContent = `${titlePrefix} — ${c.author || 'Author'}`;
       document.getElementById('drawerLocation').textContent = c.commit_message || 'No message';
-      document.getElementById('drawerWhat').textContent = `Commit risk score evaluated at ${Number(c.risk_score).toFixed(1)}/100 based on code churn, blast radius ripple, and local Random Forest ML.`;
+      
+      const blastCount = c.blast_radius ?? c.blast_radius_metrics?.blast_radius ?? 0;
+      const filesCount = c.files_changed ?? c.churn_metrics?.files_changed ?? 0;
+      const defectProb = c.ml_defect_probability !== undefined ? (c.ml_defect_probability * 100).toFixed(1) : '0.0';
+      document.getElementById('drawerWhat').textContent = `Risk score of ${Number(c.risk_score).toFixed(1)}/100 (Tier: ${c.risk_tier}) with ${filesCount} files changed, ${blastCount} downstream callers in blast radius, and ${defectProb}% defect probability.`;
 
       const evContainer = document.getElementById('drawerEvidence');
       evContainer.innerHTML = '';
       (c.top_risk_factors || []).forEach(f => {
         const div = document.createElement('div');
         div.className = 'evidence-chip';
-        div.textContent = `• ${f.name || f.description || f}`;
+        div.textContent = `• [${f.category || 'risk'}] ${f.description || f.name || f} (+${f.score_contribution || 0} pts)`;
         evContainer.appendChild(div);
       });
 
-      document.getElementById('drawerMeaning').textContent = `High churn combined with high fan-in blast radius significantly elevates the probability of introducing regression defects.`;
-      document.getElementById('drawerGuidance').innerHTML = `<strong>Review Recommendations:</strong> Require senior peer review and add automated regression unit tests before merging changes to core components.`;
+      if (c.affected_symbols && c.affected_symbols.length > 0) {
+        const symDiv = document.createElement('div');
+        symDiv.style.marginTop = '10px';
+        symDiv.innerHTML = `<strong style="font-size: 12px; color: var(--cyan);">Affected Symbols (${c.affected_symbols.length}):</strong><br>` +
+          c.affected_symbols.slice(0, 10).map(s => `<code class="tag" style="margin: 2px;">${s}</code>`).join(' ');
+        evContainer.appendChild(symDiv);
+      }
+
+      document.getElementById('drawerMeaning').textContent = `Blast radius affects ${blastCount} callers in call graph. Risk is calculated through multi-factor JIT-DP churn dispersion, complexity, and local Random Forest ML.`;
+      
+      const checklistHtml = (c.remediation_checklist || c.recommendations || [
+        "Standard test suite execution and single peer review sign-off."
+      ]).map(r => `<li>${r}</li>`).join('');
+      document.getElementById('drawerGuidance').innerHTML = `<strong>Remediation Checklist:</strong><ul style="margin: 6px 0 0; padding-left: 18px;">${checklistHtml}</ul>`;
 
       document.getElementById('inspectorDrawer').classList.add('open');
     }
@@ -1214,37 +1282,151 @@
       });
     }
 
-    function renderRiskSection(riskData) {
-      const data = riskData.data || riskData;
-      const commits = data.commits || data.commit_reports || [];
-      document.getElementById('riskTotalCommits').textContent = data.total_commits_evaluated || commits.length || '--';
-      document.getElementById('riskAvgScore').textContent = data.average_risk_score !== undefined ? `${data.average_risk_score}/100` : '--';
-      document.getElementById('riskHighCommits').textContent = data.high_risk_commits_count !== undefined ? data.high_risk_commits_count : '--';
+    let riskFilter = 'all';
+    let allRiskCommits = [];
 
+    function setRiskFilter(filter, btn) {
+      riskFilter = filter;
+      document.querySelectorAll('#tab-risk .filter-pill-group .pill').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      applyRiskFilters();
+    }
+
+    function applyRiskFilters() {
+      const search = (document.getElementById('riskSearchInput')?.value || '').toLowerCase();
       const tbody = document.getElementById('riskTableBody');
       tbody.innerHTML = '';
-      if (commits.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="empty-state">No commit evaluations recorded in Git history.</td></tr>';
+
+      const filtered = allRiskCommits.filter(c => {
+        const matchTier = riskFilter === 'all' || c.risk_tier === riskFilter;
+        const hash = (c.commit_hash || '').toLowerCase();
+        const msg = (c.commit_message || '').toLowerCase();
+        const author = (c.author || '').toLowerCase();
+        const matchSearch = !search || hash.includes(search) || msg.includes(search) || author.includes(search);
+        return matchTier && matchSearch;
+      });
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="empty-state">No matching commit evaluations found.</td></tr>';
         return;
       }
-      commits.forEach(c => {
+
+      filtered.forEach(c => {
         const tr = document.createElement('tr');
         tr.className = 'clickable-row';
         tr.onclick = () => inspectRisk(c.commit_hash);
         const badgeClass = c.risk_tier === 'CRITICAL' || c.risk_tier === 'HIGH' ? 'badge-critical' : (c.risk_tier === 'MEDIUM' ? 'badge-medium' : 'badge-low');
         const factors = (c.top_risk_factors || []).map(f => `<span class="tag">${f.name || f.description || f}</span>`).join(' ');
-        const prob = c.ml_defect_probability !== undefined ? c.ml_defect_probability : c.defect_probability;
+        const prob = c.ml_defect_probability !== undefined ? c.ml_defect_probability : (c.defect_probability || 0);
+        const blastVal = c.blast_radius ?? c.blast_radius_metrics?.blast_radius ?? 0;
+        const hashDisplay = c.is_working_tree ? `<span class="badge ${badgeClass}">${c.commit_hash}</span>` : `<strong>${c.commit_hash.slice(0, 8)}</strong>`;
+
         tr.innerHTML = `
-          <td><strong>${c.commit_hash.slice(0, 8)}</strong><div style="font-size: 11px; color: var(--text-dim);">${c.commit_message || ''}</div></td>
+          <td>${hashDisplay}<div style="font-size: 11px; color: var(--text-dim); margin-top: 2px;">${c.commit_message || ''}</div></td>
           <td>${c.author || 'Author'}</td>
-          <td><strong style="color: ${c.risk_score >= 50 ? 'var(--rose)' : 'var(--emerald)'};">${Number(c.risk_score).toFixed(1)}</strong></td>
+          <td><strong style="color: ${c.risk_score >= 50 ? 'var(--rose)' : (c.risk_score >= 25 ? 'var(--amber)' : 'var(--emerald)')}; font-size: 14px;">${Number(c.risk_score).toFixed(1)}</strong></td>
           <td><span class="badge ${badgeClass}">${c.risk_tier}</span></td>
           <td>${(prob * 100).toFixed(1)}%</td>
-          <td>${c.blast_radius || 0}</td>
-          <td>${factors || 'Normal churn'}</td>
+          <td><strong>${blastVal}</strong></td>
+          <td>${factors || 'Normal baseline'}</td>
         `;
         tbody.appendChild(tr);
       });
+    }
+
+    function renderWorkingTreeCard(wtRisk, isGit) {
+      const card = document.getElementById('workingTreeRiskCard');
+      const details = document.getElementById('wtDetailsContainer');
+      const statusBadge = document.getElementById('wtStatusBadge');
+      const title = document.getElementById('wtCardTitle');
+      const subtitle = document.getElementById('wtCardSubtitle');
+
+      if (!card) return;
+
+      if (!isGit) {
+        // Non-git baseline snapshot
+        title.textContent = 'Codebase Baseline Risk Profile (Non-Git Folder)';
+        subtitle.textContent = 'Evaluating whole-repository structural complexity, blast radius, and defect density';
+        if (wtRisk) {
+          details.style.display = 'block';
+          const badgeClass = wtRisk.risk_tier === 'CRITICAL' || wtRisk.risk_tier === 'HIGH' ? 'badge-critical' : (wtRisk.risk_tier === 'MEDIUM' ? 'badge-medium' : 'badge-low');
+          statusBadge.innerHTML = `<span class="badge ${badgeClass}">BASELINE: ${wtRisk.risk_tier}</span>`;
+          card.style.borderLeftColor = wtRisk.risk_score >= 50 ? 'var(--rose)' : (wtRisk.risk_score >= 25 ? 'var(--amber)' : 'var(--emerald)');
+          
+          document.getElementById('wtScore').textContent = `${Number(wtRisk.risk_score).toFixed(1)}/100`;
+          document.getElementById('wtTier').textContent = wtRisk.risk_tier;
+          document.getElementById('wtFiles').textContent = wtRisk.files_changed || wtRisk.churn_metrics?.files_changed || '--';
+          document.getElementById('wtBlast').textContent = wtRisk.blast_radius ?? wtRisk.blast_radius_metrics?.blast_radius ?? '0';
+          document.getElementById('wtDefectProb').textContent = `${((wtRisk.ml_defect_probability || 0) * 100).toFixed(1)}%`;
+
+          const checklist = document.getElementById('wtChecklist');
+          checklist.innerHTML = (wtRisk.remediation_checklist || wtRisk.recommendations || []).map(r => `<li>${r}</li>`).join('') || '<li>Standard architecture review.</li>';
+        }
+        return;
+      }
+
+      if (wtRisk && (wtRisk.files_changed > 0 || (wtRisk.churn_metrics && wtRisk.churn_metrics.total_churn > 0))) {
+        // Active uncommitted working tree changes exist!
+        title.textContent = '⚡ Pre-Commit Working Tree Flight Check';
+        subtitle.textContent = 'Active uncommitted working tree changes detected';
+        details.style.display = 'block';
+
+        const isBlocked = wtRisk.risk_tier === 'CRITICAL' || wtRisk.risk_tier === 'HIGH';
+        const badgeText = isBlocked ? `GATE: ${wtRisk.risk_tier} (BLOCKED)` : `GATE: ${wtRisk.risk_tier} (READY)`;
+        const badgeClass = isBlocked ? 'badge-critical' : (wtRisk.risk_tier === 'MEDIUM' ? 'badge-medium' : 'badge-low');
+        statusBadge.innerHTML = `<span class="badge ${badgeClass}">${badgeText}</span>`;
+        card.style.borderLeftColor = isBlocked ? 'var(--rose)' : (wtRisk.risk_tier === 'MEDIUM' ? 'var(--amber)' : 'var(--emerald)');
+
+        document.getElementById('wtScore').textContent = `${Number(wtRisk.risk_score).toFixed(1)}/100`;
+        document.getElementById('wtTier').textContent = wtRisk.risk_tier;
+        document.getElementById('wtFiles').textContent = wtRisk.files_changed || wtRisk.churn_metrics?.files_changed || '--';
+        document.getElementById('wtBlast').textContent = wtRisk.blast_radius ?? wtRisk.blast_radius_metrics?.blast_radius ?? '0';
+        document.getElementById('wtDefectProb').textContent = `${((wtRisk.ml_defect_probability || 0) * 100).toFixed(1)}%`;
+
+        const checklist = document.getElementById('wtChecklist');
+        checklist.innerHTML = (wtRisk.remediation_checklist || wtRisk.recommendations || []).map(r => `<li>${r}</li>`).join('') || '<li>Verify unit test suite.</li>';
+      } else {
+        // Clean working tree
+        title.textContent = 'Pre-Commit Working Tree Flight Check';
+        subtitle.textContent = 'No uncommitted working tree changes detected (working directory matches HEAD)';
+        details.style.display = 'none';
+        statusBadge.innerHTML = '<span class="badge badge-low">CLEAN (HEAD)</span>';
+        card.style.borderLeftColor = 'var(--emerald)';
+      }
+    }
+
+    function renderRiskSection(riskData) {
+      const data = riskData.data || riskData;
+      const commits = data.commits || data.commit_reports || [];
+      const wtRisk = data.working_tree_risk;
+      const isGit = data.is_git_repository !== false;
+
+      // Update Top Metrics
+      const totalEvaluated = data.total_commits_evaluated !== undefined ? data.total_commits_evaluated : commits.length;
+      document.getElementById('riskTotalCommits').textContent = totalEvaluated > 0 ? totalEvaluated : (wtRisk ? '1 (Working Tree)' : '0');
+      document.getElementById('riskAvgScore').textContent = data.average_risk_score !== undefined ? `${Number(data.average_risk_score).toFixed(1)}/100` : '--';
+      document.getElementById('riskHighCommits').textContent = data.high_risk_commits_count !== undefined ? data.high_risk_commits_count : '--';
+      
+      const modelStatusEl = document.getElementById('riskModelStatus');
+      if (modelStatusEl) {
+        modelStatusEl.textContent = isGit ? 'Random Forest & JIT-DP' : 'Empirical JIT-DP (Baseline)';
+      }
+
+      // Render Working Tree Flight Check Card
+      renderWorkingTreeCard(wtRisk, isGit);
+
+      // Populate Commits Table
+      allRiskCommits = [];
+      if (wtRisk) {
+        allRiskCommits.push(wtRisk);
+      }
+      commits.forEach(c => {
+        if (!wtRisk || c.commit_hash !== wtRisk.commit_hash) {
+          allRiskCommits.push(c);
+        }
+      });
+
+      applyRiskFilters();
     }
 
     function renderTopFanIn(nodes) {

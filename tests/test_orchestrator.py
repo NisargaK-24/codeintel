@@ -47,6 +47,21 @@ def test_orchestrator_non_git(tmp_path):
     assert result.health_score >= 90.0
 
 
+def test_orchestrator_non_git_baseline_risk(tmp_path):
+    py_file = tmp_path / "app.py"
+    py_file.write_text("def run():\n    return 42\n", encoding="utf-8")
+
+    orch = AnalysisOrchestrator()
+    result = orch.analyze(tmp_path, baseline_risk=True)
+
+    assert result.is_git is False
+    assert result.commit_risk is not None
+    assert result.commit_risk.is_git_repository is False
+    assert result.commit_risk.average_risk_score >= 0.0
+    assert result.commit_risk.working_tree_risk is not None
+    assert result.commit_risk.working_tree_risk.commit_hash == "BASELINE"
+
+
 def test_orchestrator_cancellation():
     target = Path("tests/fixtures/sample_repo")
     orch = AnalysisOrchestrator()

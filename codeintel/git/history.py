@@ -1,11 +1,12 @@
 import io
+import time
 from pathlib import Path
 from typing import List, Optional
 from dulwich.patch import write_tree_diff
 from dulwich.repo import Repo
 
 from codeintel.git.diff import parse_unified_diff
-from codeintel.models.git import GitCommit
+from codeintel.models.git import ChangeType, FileChange, GitCommit
 
 
 def is_source_file(file_path: str) -> bool:
@@ -25,6 +26,35 @@ def is_test_file(file_path: str) -> bool:
         filename.endswith("_test.py") or
         filename.endswith(".test.js") or
         filename.endswith(".spec.ts")
+    )
+
+
+def create_pseudo_commit(
+    commit_hash: str,
+    message: str,
+    file_changes: List[FileChange],
+    author_name: str = "Local Working Tree",
+    author_email: str = "local@working-tree",
+    timestamp: Optional[int] = None
+) -> GitCommit:
+    """Construct a GitCommit representation for working-tree diffs or baseline snapshots."""
+    total_added = sum(fc.lines_added for fc in file_changes)
+    total_deleted = sum(fc.lines_deleted for fc in file_changes)
+    source_count = sum(1 for fc in file_changes if is_source_file(fc.file_path))
+    test_count = sum(1 for fc in file_changes if is_test_file(fc.file_path))
+
+    return GitCommit(
+        hash=commit_hash,
+        author_name=author_name,
+        author_email=author_email,
+        timestamp=timestamp or int(time.time()),
+        message=message,
+        files_changed=len(file_changes),
+        lines_added=total_added,
+        lines_deleted=total_deleted,
+        source_files_changed=source_count,
+        test_files_changed=test_count,
+        changes=file_changes
     )
 
 

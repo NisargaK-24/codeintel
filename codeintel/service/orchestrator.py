@@ -69,7 +69,8 @@ class AnalysisOrchestrator:
         self,
         target_path: str | Path,
         progress_callback: Optional[Callable[[str, float, str], None]] = None,
-        cancel_check: Optional[Callable[[], bool]] = None
+        cancel_check: Optional[Callable[[], bool]] = None,
+        baseline_risk: bool = False
     ) -> ComprehensiveAnalysisResult:
         """
         Execute the complete analysis pipeline on any given local source code directory.
@@ -148,50 +149,81 @@ class AnalysisOrchestrator:
         git_repo = GitRepository(target)
         git_state = None
         is_git = git_repo.is_git
-        git_status_msg = "Git repository detected and analyzed." if is_git else "Not a Git repository (.git not found). Commit risk and blast radius analysis are skipped."
-
+        working_tree_commit = None
         limitations: List[str] = []
+
         if is_git:
+            git_status_msg = "Git repository detected and analyzed."
             try:
                 git_state = git_repo.get_repository_state(limit_history=25)
             except Exception as e:
                 git_status_msg = f"Git repository present but encountered read error: {e}"
                 limitations.append(git_status_msg)
+            try:
+                working_tree_commit = git_repo.get_working_tree_diff()
+            except Exception as e:
+                limitations.append(f"Working-tree diff extraction failed: {e}")
         else:
+            git_status_msg = "Not a Git repository (.git not found). Commit risk and blast radius analysis are skipped."
             limitations.append("Git analysis skipped: target folder is not version controlled with Git.")
+            if baseline_risk:
+                git_status_msg = "Not a Git repository (.git not found). Baseline codebase snapshot evaluated for risk."
+                try:
+                    working_tree_commit = GitRepository.create_baseline_pseudo_commit(scan_result)
+                except Exception as e:
+                    limitations.append(f"Baseline pseudo-commit generation failed: {e}")
 
         # -------------------------------------------------------------
         # STAGE 7: Change Impact Analysis
         # -------------------------------------------------------------
         head_impact = None
-        if git_state and git_state.commits:
+        if is_git and (working_tree_commit or (git_state and git_state.commits)):
             update_progress("Change Impact Analysis", 0.88, "Tracing commit blast radius through call graph...")
             try:
                 impact_analyzer = ImpactAnalyzer(code_index, graph_analyzer)
-                head_impact = impact_analyzer.analyze_commit(git_state.commits[0])
+                target_eval = working_tree_commit or git_state.commits[0]
+                head_impact = impact_analyzer.analyze_commit(target_eval)
             except Exception as e:
-                limitations.append(f"Impact analysis on HEAD commit failed: {e}")
+                limitations.append(f"Impact analysis on target commit failed: {e}")
 
         # -------------------------------------------------------------
-        # STAGE 8: Predictive Commit Risk Engine (Local Random Forest)
+        # STAGE 8: Predictive Commit Risk Engine (Local ML + JIT-DP)
         # -------------------------------------------------------------
         risk_summary = None
-        if git_state and git_state.commits:
-            update_progress("Predictive Risk Modeling", 0.94, "Evaluating defect risk scores with local Random Forest...")
+        if is_git and (git_state and git_state.commits):
+            update_progress("Predictive Risk Modeling", 0.94, "Evaluating defect risk scores with calibrated local ML...")
             try:
                 impact_analyzer = ImpactAnalyzer(code_index, graph_analyzer)
+                commits = git_state.commits
                 ml_model = CommitRiskModel()
-                if len(git_state.commits) >= 2:
-                    ml_model.train_on_commits(git_state.commits)
+                if len(commits) >= 5:
+                    ml_model.train_on_commits(commits)
                 risk_engine = CommitRiskEngine(ml_model)
                 risk_summary = risk_engine.evaluate_repository_commits(
-                    git_state.commits,
+                    commits=commits,
                     impact_analyzer=impact_analyzer,
                     code_index=code_index,
-                    quality_report=quality_report
+                    quality_report=quality_report,
+                    working_tree_commit=working_tree_commit,
+                    is_git_repository=True
                 )
             except Exception as e:
                 limitations.append(f"Commit risk evaluation failed: {e}")
+        elif not is_git and baseline_risk and working_tree_commit:
+            update_progress("Predictive Risk Modeling", 0.94, "Evaluating baseline risk scores with calibrated local ML...")
+            try:
+                impact_analyzer = ImpactAnalyzer(code_index, graph_analyzer)
+                risk_engine = CommitRiskEngine()
+                risk_summary = risk_engine.evaluate_repository_commits(
+                    commits=[],
+                    impact_analyzer=impact_analyzer,
+                    code_index=code_index,
+                    quality_report=quality_report,
+                    working_tree_commit=working_tree_commit,
+                    is_git_repository=False
+                )
+            except Exception as e:
+                limitations.append(f"Baseline risk evaluation failed: {e}")
 
         # Compute Architecture Health Score
         total_issues = quality_report.total_issues

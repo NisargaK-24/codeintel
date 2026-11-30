@@ -11,8 +11,8 @@ def parse_unified_diff(raw_diff_text: str) -> List[FileChange]:
     if not raw_diff_text or not raw_diff_text.strip():
         return file_changes
 
-    # Split by file diff markers (diff --git or --- / +++)
-    diff_sections = raw_diff_text.split("diff --git ")
+    # Split by file diff markers (diff --git at the start of a line)
+    diff_sections = re.split(r"(?m)^diff --git\s+", raw_diff_text)
 
     for section in diff_sections:
         if not section.strip():

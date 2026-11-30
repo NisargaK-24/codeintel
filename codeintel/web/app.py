@@ -65,17 +65,32 @@ def create_app(repo_path: str = ".") -> FastAPI:
 
         # Risk Analysis
         risk_summary = None
-        if git_state and git_state.commits:
-            impact_analyzer = ImpactAnalyzer(code_index, graph_analyzer)
+        impact_analyzer = ImpactAnalyzer(code_index, graph_analyzer)
+        if git_repo.is_git:
+            working_tree_commit = git_repo.get_working_tree_diff()
+            commits = git_state.commits if git_state else []
             ml_model = CommitRiskModel()
-            if len(git_state.commits) >= 2:
-                ml_model.train_on_commits(git_state.commits)
+            if len(commits) >= 5:
+                ml_model.train_on_commits(commits)
             risk_engine = CommitRiskEngine(ml_model)
             risk_summary = risk_engine.evaluate_repository_commits(
-                git_state.commits,
+                commits=commits,
                 impact_analyzer=impact_analyzer,
                 code_index=code_index,
-                quality_report=quality_report
+                quality_report=quality_report,
+                working_tree_commit=working_tree_commit,
+                is_git_repository=True
+            )
+        else:
+            baseline_commit = GitRepository.create_baseline_pseudo_commit(scan_res)
+            risk_engine = CommitRiskEngine()
+            risk_summary = risk_engine.evaluate_repository_commits(
+                commits=[],
+                impact_analyzer=impact_analyzer,
+                code_index=code_index,
+                quality_report=quality_report,
+                working_tree_commit=baseline_commit,
+                is_git_repository=False
             )
 
         data = {
@@ -244,8 +259,19 @@ def create_app(repo_path: str = ".") -> FastAPI:
     def get_risk(path: Optional[str] = None):
         d = get_analysis_data(path)
         if not d["risk"]:
-            return {"available": False, "message": "Git repository required for commit risk prediction."}
+            return {"available": False, "message": "Risk assessment unavailable."}
         return {"available": True, "data": d["risk"].model_dump()}
+
+    @app.get("/api/risk/working-tree")
+    def get_working_tree_risk(path: Optional[str] = None):
+        d = get_analysis_data(path)
+        risk_sum = d.get("risk")
+        if not risk_sum or not risk_sum.working_tree_risk:
+            return {"has_changes": False, "report": None}
+        return {
+            "has_changes": True,
+            "report": risk_sum.working_tree_risk.model_dump()
+        }
 
     @app.get("/api/commits")
     def get_commits(path: Optional[str] = None):

@@ -1,10 +1,12 @@
+import difflib
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, List, Optional
 from dulwich import porcelain
 from dulwich.repo import Repo
 
-from codeintel.git.history import extract_commit_data
-from codeintel.models.git import GitCommit, GitRepositoryState
+from codeintel.git.diff import parse_unified_diff
+from codeintel.git.history import create_pseudo_commit, extract_commit_data, is_source_file
+from codeintel.models.git import ChangeType, FileChange, GitCommit, GitRepositoryState
 
 
 class GitRepository:
@@ -124,4 +126,155 @@ class GitRepository:
             untracked_files=untracked,
             total_commits=len(all_commits),
             commits=all_commits
+        )
+
+    def _get_tree_blob_bytes(self, repo: Repo, tree_id: bytes, rel_path: str) -> Optional[bytes]:
+        try:
+            norm = rel_path.replace("\\", "/").strip("/")
+            parts = norm.split("/")
+            curr_obj = repo[tree_id]
+            for p in parts[:-1]:
+                mode, sub_id = curr_obj[p.encode("utf-8")]
+                curr_obj = repo[sub_id]
+            mode, blob_id = curr_obj[parts[-1].encode("utf-8")]
+            return repo[blob_id].data
+        except Exception:
+            return None
+
+    def get_working_tree_diff(self) -> Optional[GitCommit]:
+        """
+        Inspect local uncommitted staged, unstaged, and untracked modifications,
+        extracting them into a working-tree pseudo-commit for real-time risk analysis.
+        Returns None if the working tree is clean.
+        """
+        if not self._is_git:
+            return None
+
+        try:
+            repo = self._get_repo()
+            status = porcelain.status(str(self.root_path))
+        except Exception:
+            return None
+
+        staged_adds = [p.decode("utf-8", errors="replace") if isinstance(p, bytes) else str(p) for p in status.staged.get("add", [])]
+        staged_modifies = [p.decode("utf-8", errors="replace") if isinstance(p, bytes) else str(p) for p in status.staged.get("modify", [])]
+        staged_deletes = [p.decode("utf-8", errors="replace") if isinstance(p, bytes) else str(p) for p in status.staged.get("delete", [])]
+        unstaged = [p.decode("utf-8", errors="replace") if isinstance(p, bytes) else str(p) for p in status.unstaged]
+        untracked = [p.decode("utf-8", errors="replace") if isinstance(p, bytes) else str(p) for p in status.untracked]
+
+        has_changes = bool(staged_adds or staged_modifies or staged_deletes or unstaged or untracked)
+        if not has_changes:
+            return None
+
+        head_tree_id = None
+        try:
+            head_sha = repo.head()
+            head_tree_id = repo[head_sha].tree
+        except Exception:
+            head_tree_id = None
+
+        all_diff_chunks: List[str] = []
+
+        # 1. Process modified / deleted unstaged & staged files
+        modified_or_deleted = set(staged_modifies + unstaged + staged_deletes)
+        for rel_file in modified_or_deleted:
+            full_path = self.root_path / rel_file
+            norm_rel = rel_file.replace("\\", "/")
+
+            old_bytes = self._get_tree_blob_bytes(repo, head_tree_id, norm_rel) if head_tree_id else None
+            old_lines = old_bytes.decode("utf-8", errors="replace").splitlines(keepends=True) if old_bytes is not None else []
+
+            if full_path.exists() and full_path.is_file():
+                try:
+                    new_text = full_path.read_text(encoding="utf-8", errors="replace")
+                    new_lines = new_text.splitlines(keepends=True)
+                except Exception:
+                    new_lines = []
+
+                udiff = list(difflib.unified_diff(
+                    old_lines,
+                    new_lines,
+                    fromfile=f"a/{norm_rel}",
+                    tofile=f"b/{norm_rel}"
+                ))
+                if udiff:
+                    all_diff_chunks.append(f"diff --git a/{norm_rel} b/{norm_rel}\n" + "".join(udiff))
+            else:
+                # File deleted
+                udiff = list(difflib.unified_diff(
+                    old_lines,
+                    [],
+                    fromfile=f"a/{norm_rel}",
+                    tofile="/dev/null"
+                ))
+                if udiff:
+                    all_diff_chunks.append(f"diff --git a/{norm_rel} b/{norm_rel}\ndeleted file mode 100644\n" + "".join(udiff))
+
+        # 2. Process added (staged adds + untracked source files)
+        new_files = set(staged_adds + [u for u in untracked if is_source_file(u)])
+        for rel_file in new_files:
+            full_path = self.root_path / rel_file
+            norm_rel = rel_file.replace("\\", "/")
+            if full_path.exists() and full_path.is_file():
+                try:
+                    # Ignore massive files > 2MB
+                    if full_path.stat().st_size > 2 * 1024 * 1024:
+                        continue
+                    new_text = full_path.read_text(encoding="utf-8", errors="replace")
+                    new_lines = new_text.splitlines(keepends=True)
+                    udiff = list(difflib.unified_diff(
+                        [],
+                        new_lines,
+                        fromfile="/dev/null",
+                        tofile=f"b/{norm_rel}"
+                    ))
+                    if udiff:
+                        all_diff_chunks.append(f"diff --git a/{norm_rel} b/{norm_rel}\nnew file mode 100644\n" + "".join(udiff))
+                except Exception:
+                    pass
+
+        raw_diff = "\n".join(all_diff_chunks)
+        file_changes = parse_unified_diff(raw_diff)
+
+        if not file_changes:
+            return None
+
+        return create_pseudo_commit(
+            commit_hash="WORKING_TREE",
+            message="Uncommitted working tree changes",
+            file_changes=file_changes,
+            author_name="Local Working Tree",
+            author_email="local@working-tree"
+        )
+
+    @staticmethod
+    def create_baseline_pseudo_commit(scan_result: Any) -> GitCommit:
+        """
+        Construct a baseline pseudo-commit representing the entire scanned codebase
+        for repositories that do not use Git or have 0 commits.
+        """
+        file_changes: List[FileChange] = []
+        files = getattr(scan_result, "files", [])
+
+        for sf in files:
+            lines = getattr(sf, "line_count", 0)
+            rel_p = getattr(sf, "relative_path", "")
+            if not rel_p:
+                continue
+            file_changes.append(FileChange(
+                file_path=rel_p.replace("\\", "/"),
+                change_type=ChangeType.ADDED,
+                lines_added=lines,
+                lines_deleted=0,
+                modified_line_ranges=[(1, max(1, lines))],
+                diff_text=""
+            ))
+
+        total_files = len(file_changes)
+        return create_pseudo_commit(
+            commit_hash="BASELINE",
+            message=f"Initial codebase baseline snapshot ({total_files} files)",
+            file_changes=file_changes,
+            author_name="Local Baseline",
+            author_email="baseline@codeintel"
         )

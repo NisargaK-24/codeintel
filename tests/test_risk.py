@@ -129,3 +129,31 @@ class TestCommitRiskEngine:
         # GET /api/commits
         resp_commits = route_map["/api/commits"]()
         assert "is_git" in resp_commits
+
+        # GET /api/risk/working-tree
+        resp_wt = route_map["/api/risk/working-tree"]()
+        assert "has_changes" in resp_wt
+
+    def test_working_tree_risk_evaluation(self):
+        engine = CommitRiskEngine()
+        wt_commit = make_test_commit("WORKING_TREE", "Uncommitted working tree changes", ["src/core.py"], lines_add=45, lines_del=10)
+        report = engine.evaluate_working_tree(wt_commit)
+        assert report.is_working_tree is True
+        assert report.commit_hash == "WORKING_TREE"
+        assert report.risk_score >= 0.0
+        assert report.blast_radius >= 0
+        assert len(report.remediation_checklist) > 0
+
+    def test_non_git_baseline_evaluation(self):
+        engine = CommitRiskEngine()
+        baseline_commit = make_test_commit("BASELINE", "Initial codebase baseline snapshot (10 files)", ["a.py", "b.py"], lines_add=200, lines_del=0)
+        summary = engine.evaluate_repository_commits(
+            commits=[],
+            working_tree_commit=baseline_commit,
+            is_git_repository=False
+        )
+        assert summary.total_commits_evaluated == 0
+        assert summary.average_risk_score > 0.0
+        assert summary.is_git_repository is False
+        assert summary.working_tree_risk is not None
+        assert summary.working_tree_risk.commit_hash == "BASELINE"

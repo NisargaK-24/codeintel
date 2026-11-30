@@ -183,7 +183,44 @@ class CommitRiskEngine:
         if not recommendations:
             recommendations.append("Standard peer review recommended. No critical risk spikes detected.")
 
+        # Collect affected symbols
+        affected_syms: List[str] = []
+        if impact:
+            for s in impact.changed_symbols:
+                if s not in affected_syms:
+                    affected_syms.append(s)
+            for aff in impact.directly_affected:
+                if aff.symbol not in affected_syms:
+                    affected_syms.append(aff.symbol)
+
+        # Build dynamic remediation checklist
+        checklist: List[str] = []
+        if blast_radius >= 10:
+            checklist.append(f"Execute comprehensive automated regression tests covering all {int(blast_radius)} downstream caller functions.")
+        elif blast_radius >= 3:
+            checklist.append(f"Run targeted unit and integration tests covering the {int(blast_radius)} affected caller functions.")
+
+        if critical_count > 0:
+            checklist.append(f"Require two peer reviews before merging; changes touch {int(critical_count)} core architectural components.")
+
+        if high_severity_in_commit > 0:
+            checklist.append(f"Remediate {high_severity_in_commit} high-severity static code quality/security findings in changed files.")
+
+        if total_churn > 300:
+            checklist.append("Conduct an interactive diff inspection to verify no accidental debug code or secrets are present.")
+
+        if entropy >= 1.2:
+            checklist.append("Verify architectural subsystem boundaries and ensure no circular dependencies are introduced.")
+
+        if tier in (RiskTier.CRITICAL, RiskTier.HIGH):
+            checklist.append("Block automated production deployment pipeline until quality and risk checks pass.")
+
+        if not checklist:
+            checklist.append("Standard test suite execution and single peer review sign-off.")
+
         author_str = getattr(commit, "author_name", None) or getattr(commit, "author", "Unknown")
+        is_wt = (commit.hash in ("WORKING_TREE", "BASELINE") or getattr(commit, "is_working_tree", False))
+
         return CommitRiskReport(
             commit_hash=commit.hash,
             commit_message=commit.message or "(No commit message)",
@@ -191,6 +228,11 @@ class CommitRiskEngine:
             risk_score=final_score,
             risk_tier=tier,
             ml_defect_probability=ml_prob,
+            blast_radius=int(blast_radius),
+            files_changed=int(files_count),
+            is_working_tree=is_wt,
+            affected_symbols=affected_syms[:30],
+            remediation_checklist=checklist,
             churn_metrics={
                 "lines_added": commit.lines_added,
                 "lines_deleted": commit.lines_deleted,
@@ -213,16 +255,45 @@ class CommitRiskEngine:
             recommendations=recommendations
         )
 
+    def evaluate_working_tree(
+        self,
+        working_tree_commit: GitCommit,
+        impact_analyzer: Optional[Any] = None,
+        code_index: Optional[CodeIndex] = None,
+        quality_report: Optional[QualityReport] = None
+    ) -> CommitRiskReport:
+        """Evaluate real-time risk of uncommitted working tree modifications or baseline code."""
+        impact = impact_analyzer.analyze_commit(working_tree_commit) if impact_analyzer else None
+        return self.evaluate_commit(
+            commit=working_tree_commit,
+            impact=impact,
+            code_index=code_index,
+            quality_report=quality_report,
+            author_commit_count=1
+        )
+
     def evaluate_repository_commits(
         self,
         commits: List[GitCommit],
         impact_analyzer: Optional[Any] = None,
         code_index: Optional[CodeIndex] = None,
-        quality_report: Optional[QualityReport] = None
+        quality_report: Optional[QualityReport] = None,
+        working_tree_commit: Optional[GitCommit] = None,
+        is_git_repository: bool = True
     ) -> RepositoryRiskSummary:
-        """Evaluate a historical list of commits and generate aggregate risk summary."""
+        """Evaluate a historical list of commits and working-tree changes to generate aggregate risk summary."""
         reports: List[CommitRiskReport] = []
         author_history: Dict[str, int] = {}
+
+        # Evaluate working tree if present
+        wt_report: Optional[CommitRiskReport] = None
+        if working_tree_commit is not None:
+            wt_report = self.evaluate_working_tree(
+                working_tree_commit=working_tree_commit,
+                impact_analyzer=impact_analyzer,
+                code_index=code_index,
+                quality_report=quality_report
+            )
 
         # Precompute author history
         for c in reversed(commits):
@@ -241,24 +312,31 @@ class CommitRiskEngine:
             )
             reports.append(rep)
 
-        total_evaluated = len(reports)
-        avg_score = round(sum(r.risk_score for r in reports) / total_evaluated, 1) if total_evaluated > 0 else 0.0
-        high_count = sum(1 for r in reports if r.risk_tier == RiskTier.HIGH)
-        critical_count = sum(1 for r in reports if r.risk_tier == RiskTier.CRITICAL)
+        # If no commits exist (e.g. non-git baseline), use working tree report
+        all_eval_reports = list(reports)
+        if not all_eval_reports and wt_report:
+            all_eval_reports = [wt_report]
+
+        total_evaluated = len(all_eval_reports)
+        avg_score = round(sum(r.risk_score for r in all_eval_reports) / total_evaluated, 1) if total_evaluated > 0 else 0.0
+        high_count = sum(1 for r in all_eval_reports if r.risk_tier == RiskTier.HIGH)
+        critical_count = sum(1 for r in all_eval_reports if r.risk_tier == RiskTier.CRITICAL)
 
         distribution = {
-            RiskTier.LOW.value: sum(1 for r in reports if r.risk_tier == RiskTier.LOW),
-            RiskTier.MEDIUM.value: sum(1 for r in reports if r.risk_tier == RiskTier.MEDIUM),
+            RiskTier.LOW.value: sum(1 for r in all_eval_reports if r.risk_tier == RiskTier.LOW),
+            RiskTier.MEDIUM.value: sum(1 for r in all_eval_reports if r.risk_tier == RiskTier.MEDIUM),
             RiskTier.HIGH.value: high_count,
             RiskTier.CRITICAL.value: critical_count,
         }
 
         return RepositoryRiskSummary(
             repository_path="",
-            total_commits_evaluated=total_evaluated,
+            total_commits_evaluated=len(reports),
             average_risk_score=avg_score,
             high_risk_commits_count=high_count,
             critical_risk_commits_count=critical_count,
+            is_git_repository=is_git_repository,
+            working_tree_risk=wt_report,
             risk_distribution=distribution,
             commits=reports
         )
